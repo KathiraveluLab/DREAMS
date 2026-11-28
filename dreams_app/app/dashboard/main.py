@@ -252,8 +252,59 @@ def narrative(target):
 @bp.route('/user/<string:target>/cluster_analysis', methods=['GET'])
 @login_required
 def cluster_analysis(target):
-    """Render the Cluster Analysis visualization page."""
-    return render_template('dashboard/cluster_analysis.html', user_id=target)
+    """Render the stored keyword clusters for a participant."""
+    user_doc = current_app.mongo['keywords'].find_one({'user_id': target})
+    clustered_data = user_doc.get('clustered_keywords', []) if user_doc else []
+    if not isinstance(clustered_data, list):
+        current_app.logger.warning(
+            "Invalid clustered keyword data for participant %s", target
+        )
+        clustered_data = []
+
+    clusters = {}
+    noise_keywords = []
+    for item in clustered_data:
+        if not isinstance(item, dict):
+            current_app.logger.warning(
+                "Skipping malformed clustered keyword for participant %s", target
+            )
+            continue
+
+        keyword = item.get('keyword')
+        cluster_id = item.get('cluster')
+        if not isinstance(keyword, str) or not keyword.strip() or not isinstance(
+            cluster_id, (int, str)
+        ):
+            current_app.logger.warning(
+                "Skipping malformed clustered keyword for participant %s", target
+            )
+            continue
+
+        sentiment = item.get('sentiment')
+        entry = {
+            'keyword': keyword,
+            'sentiment': sentiment if isinstance(sentiment, str) else 'unknown',
+        }
+        if cluster_id in ('noise', -1):
+            noise_keywords.append(entry)
+        else:
+            clusters.setdefault(cluster_id, []).append(entry)
+
+    cluster_groups = [
+        {'id': cluster_id, 'keywords': keywords}
+        for cluster_id, keywords in clusters.items()
+    ]
+    keyword_count = sum(len(group['keywords']) for group in cluster_groups)
+    keyword_count += len(noise_keywords)
+
+    return render_template(
+        'dashboard/cluster_analysis.html',
+        user_id=target,
+        clusters=cluster_groups,
+        noise_keywords=noise_keywords,
+        keyword_count=keyword_count,
+        cluster_count=len(cluster_groups),
+    )
 
 @bp.route('/clusters/<user_id>')
 @login_required
