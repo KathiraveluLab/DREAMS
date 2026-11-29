@@ -54,7 +54,7 @@ nvidia-nccl-cu12==2.30.4
 nvidia-nvjitlink-cu12==12.6.85
 nvidia-nvtx-cu12==12.6.77
 openai-whisper @ git+https://github.com/openai/whisper.git@c0d2f624c09dc18e709e37c2ad90c039a4eb72a2
-opencv-python==4.12.0.88
+opencv-python==5.1.0.95
 opt_einsum==3.4.0
 optree==0.17.0
 packaging==25.0
