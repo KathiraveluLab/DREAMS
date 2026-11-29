@@ -32,7 +32,7 @@ torchvision
 transformers>=5.20.2
 datasets>=4.8.4
 sentence-transformers>=5.4.1
-spacy>=3.8.14
+spacy>=3.8.18
 hdbscan
 google-genai
 chromadb
