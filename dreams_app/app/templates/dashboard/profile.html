@@ -131,7 +131,7 @@
     <!-- Analysis Links -->
     <section class="narrative-link-section">
         <div class="row g-4">
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <a href="{{ url_for('dashboard.narrative', target=user_id) }}" class="narrative-link-card h-100">
                     <div class="d-flex align-items-center">
                         <div class="nlc-icon"><i class="fa-solid fa-diagram-project"></i></div>
@@ -143,13 +143,25 @@
                     <div class="nlc-arrow"><i class="fa-solid fa-arrow-right"></i></div>
                 </a>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <a href="{{ url_for('dashboard.cluster_analysis', target=user_id) }}" class="narrative-link-card h-100">
                     <div class="d-flex align-items-center">
                         <div class="nlc-icon"><i class="fa-solid fa-object-group"></i></div>
                         <div>
                             <div class="nlc-title">Cluster Analysis</div>
                             <div class="nlc-desc">Multimodal semantic themes and density-based groupings from visual and emotional data</div>
+                        </div>
+                    </div>
+                    <div class="nlc-arrow"><i class="fa-solid fa-arrow-right"></i></div>
+                </a>
+            </div>
+            <div class="col-md-4">
+                <a href="{{ url_for('dashboard.location_analysis', target=user_id) }}" class="narrative-link-card h-100">
+                    <div class="d-flex align-items-center">
+                        <div class="nlc-icon"><i class="fa-solid fa-location-dot"></i></div>
+                        <div>
+                            <div class="nlc-title">Place-Type Trends</div>
+                            <div class="nlc-desc">Aggregated CHIME scores across visits to enriched place types</div>
                         </div>
                     </div>
                     <div class="nlc-arrow"><i class="fa-solid fa-arrow-right"></i></div>

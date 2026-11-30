@@ -13,6 +13,7 @@ from dreams_app.app.authz import (
     accessible_participant_ids,
     participant_access_required,
 )
+from dreams_app.core.extra.location_analysis import build_location_trend_summaries
 
 try:
     import matplotlib
@@ -308,6 +309,29 @@ def cluster_analysis(target):
         noise_keywords=noise_keywords,
         keyword_count=keyword_count,
         cluster_count=len(cluster_groups),
+    )
+
+@bp.route('/user/<string:target>/location_analysis', methods=['GET'])
+@login_required
+@participant_access_required('target')
+def location_analysis(target):
+    """Render aggregated place-type and CHIME trends for a participant."""
+    posts = current_app.mongo['posts'].find(
+        {'user_id': target},
+        {
+            '_id': 0,
+            'timestamp': 1,
+            'location.place_category': 1,
+            'location.place_type': 1,
+            'chime_analysis.scores': 1,
+        },
+    ).sort('timestamp', 1)
+
+    summaries = build_location_trend_summaries(posts)
+    return render_template(
+        'dashboard/location_analysis.html',
+        user_id=target,
+        summaries=summaries,
     )
 
 @bp.route('/clusters/<user_id>')

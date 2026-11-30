@@ -1,0 +1,117 @@
+{% extends 'base.html' %}
+{% block title %}Place-Type Trends – {{ user_id }}{% endblock %}
+
+{% block content %}
+<style>
+    body {
+        background-color: #121212;
+        color: #e0e0e0;
+    }
+
+    .location-page {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 2rem 1rem 4rem;
+    }
+
+    .location-page h1,
+    .location-card h2 {
+        color: #fff;
+    }
+
+    .location-description,
+    .empty-state {
+        color: #bbb;
+    }
+
+    .location-card,
+    .empty-state {
+        background: #1a1a1a;
+        border: 1px solid #333;
+        border-radius: 1rem;
+        padding: 1.25rem;
+    }
+
+    .location-stat {
+        color: #90caf9;
+        font-weight: 600;
+    }
+
+    .score-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 0.5rem 1rem;
+        list-style: none;
+        margin: 1rem 0 0;
+        padding: 0;
+    }
+</style>
+
+<main class="location-page">
+    <a class="back-link" href="{{ url_for('dashboard.profile', target=user_id) }}">
+        &larr; Back to participant dashboard
+    </a>
+
+    <header class="my-4">
+        <h1>Place-Type Trends</h1>
+        <p class="location-description">
+            Aggregated CHIME model scores for posts with a stored place type and a complete
+            score distribution. Scores describe model classifications; they are not a
+            clinical assessment or proof of recovery. No exact coordinates or addresses
+            are shown here.
+        </p>
+    </header>
+
+    {% if summaries %}
+        <section aria-label="Place-type summaries" class="row g-3">
+            {% for summary in summaries %}
+                <div class="col-md-6">
+                    <article class="location-card h-100">
+                        <h2 class="h5">{{ summary.place_type|replace('_', ' ')|title }}</h2>
+                        <p class="location-stat">{{ summary.visit_count }} eligible visits</p>
+
+                        <p>
+                            Highest average model score:
+                            <span class="location-stat">
+                                {{ summary.highest_average_dimension }}
+                                ({{ '%.2f'|format(summary.highest_average_score) }})
+                            </span>
+                        </p>
+
+                        {% if summary.trend %}
+                            <p>
+                                Across visits, the
+                                <span class="location-stat">{{ summary.trend.dimension }}</span>
+                                score is {{ summary.trend.direction }}.
+                            </p>
+                        {% else %}
+                            <p class="location-description">
+                                At least two eligible visits are needed to describe a trend.
+                            </p>
+                        {% endif %}
+
+                        <h3 class="h6 mt-3">Average CHIME model scores</h3>
+                        <ul class="score-list">
+                            {% for dimension, score in summary.average_chime_scores.items() %}
+                                <li>
+                                    {{ dimension }}:
+                                    <span class="location-stat">{{ '%.2f'|format(score) }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </article>
+                </div>
+            {% endfor %}
+        </section>
+    {% else %}
+        <section class="empty-state" role="status">
+            <h2 class="h5 text-white">No location trends are available yet</h2>
+            <p class="mb-0">
+                This view needs posts with an enriched place type, a valid timestamp,
+                and a complete CHIME score distribution. Older posts or photos without
+                location metadata may not have enough information.
+            </p>
+        </section>
+    {% endif %}
+</main>
+{% endblock %}
