@@ -9,6 +9,10 @@ from flask import jsonify
 import datetime
 from bson.objectid import ObjectId
 from bson.errors import InvalidId
+from dreams_app.app.authz import (
+    accessible_participant_ids,
+    participant_access_required,
+)
 
 try:
     import matplotlib
@@ -59,19 +63,17 @@ def generate_wordcloud_b64(keywords, colormap):
 @bp.route('/', methods =['GET'])
 @login_required
 def main():
-    mongo = current_app.mongo['posts']
-    unique_users = mongo.distinct('user_id')
+    unique_users = accessible_participant_ids()
     return render_template('dashboard/main.html', users=unique_users)
 
 @bp.route('/user/<string:target>', methods =['GET'])
 @login_required
+@participant_access_required('target')
 def profile(target):
     if plt is None or np is None or pd is None:
-        mongo = current_app.mongo['posts']
-        unique_users = mongo.distinct('user_id')
         return render_template(
             'dashboard/main.html',
-            users=unique_users,
+            users=accessible_participant_ids(),
             error_message='Plotting dependencies are not installed.'
         ), 500
 
@@ -245,12 +247,14 @@ def profile(target):
 
 @bp.route('/user/<string:target>/narrative', methods=['GET'])
 @login_required
+@participant_access_required('target')
 def narrative(target):
     """Render the Narrative Structure Analysis visualization page."""
     return render_template('dashboard/narrative.html', user_id=target)
 
 @bp.route('/user/<string:target>/cluster_analysis', methods=['GET'])
 @login_required
+@participant_access_required('target')
 def cluster_analysis(target):
     """Render the stored keyword clusters for a participant."""
     user_doc = current_app.mongo['keywords'].find_one({'user_id': target})
@@ -308,6 +312,7 @@ def cluster_analysis(target):
 
 @bp.route('/clusters/<user_id>')
 @login_required
+@participant_access_required('user_id')
 def show_clusters(user_id):
     mongo = current_app.mongo
     user_doc = mongo['keywords'].find_one({'user_id': user_id})
@@ -335,6 +340,7 @@ def show_clusters(user_id):
 
 @bp.route('/refresh_thematic/<user_id>', methods=['POST'])
 @login_required
+@participant_access_required('user_id')
 def thematic_refresh(user_id):
     # profile.html reads `success` and `message` from every response.
     def failure(message):

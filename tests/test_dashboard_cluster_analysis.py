@@ -11,6 +11,7 @@ def _log_in(client, mock_mongo):
         "username": "researcher",
         "email": "researcher@example.com",
         "password_hash": "unused",
+        "role": "admin",
     }
     with client.session_transaction() as session:
         session["_user_id"] = USER_ID
