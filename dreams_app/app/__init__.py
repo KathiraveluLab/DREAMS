@@ -56,6 +56,12 @@ def create_app(test_config=None):
             app.mongo['posts'].create_index('scene_type')
         except Exception:
             app.logger.exception("Failed to create posts.scene_type index")
+        try:
+            app.mongo['participant_assignments'].create_index(
+                [('provider_id', 1), ('participant_id', 1)]
+            )
+        except Exception:
+            app.logger.exception("Failed to create participant assignment index")
 
     # Globally attach our core AI pipeline so we don't boot models per request
     app.dreams_pipeline = DreamsPipeline(config=PipelineConfig())

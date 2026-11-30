@@ -2,6 +2,7 @@ from flask import Blueprint, render_template, redirect, url_for, flash, request,
 from flask_login import login_user, logout_user, login_required
 from .models import User
 from werkzeug.security import generate_password_hash
+from bson.objectid import ObjectId
 
 bp = Blueprint('auth', __name__)
 
@@ -27,10 +28,14 @@ def register():
             return redirect(url_for('auth.register'))
 
         
+        account_id = ObjectId()
         mongo.users.insert_one({
+            "_id": account_id,
             "username": username,
             "email": email,
-            "password_hash": generate_password_hash(password)
+            "password_hash": generate_password_hash(password),
+            "role": "participant",
+            "participant_id": str(account_id),
         })
 
         flash('Congratulations, you are now a registered user!')
