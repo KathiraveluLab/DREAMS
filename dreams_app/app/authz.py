@@ -1,6 +1,8 @@
 """Authorization helpers for participant-scoped DREAMS data."""
 
-from flask import current_app
+from functools import wraps
+
+from flask import abort, current_app
 from flask_login import current_user
 
 
@@ -58,3 +60,19 @@ def accessible_participant_ids():
         for participant_id in participant_ids
         if isinstance(participant_id, str) and participant_id
     ]
+
+
+def participant_access_required(parameter_name):
+    """Reject a route before it accesses data for an unauthorized participant."""
+
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            participant_id = kwargs.get(parameter_name)
+            if not can_access_participant(participant_id):
+                abort(403)
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    return decorator

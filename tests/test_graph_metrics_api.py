@@ -64,14 +64,17 @@ from dreams_app.app import create_app  # noqa: E402  (after stubs)
 @pytest.fixture
 def app(tmp_path):
     """Create a Flask app configured for testing with mocked MongoDB."""
-    app = create_app(test_config={
-        'TESTING': True,
-        'SECRET_KEY': 'test-secret',
-        'MONGO_URI': 'mongodb://localhost:27017',
-        'MONGO_DB_NAME': 'dreams_test',
-        'UPLOAD_FOLDER': str(tmp_path / 'uploads'),
-    })
-    yield app
+    with patch('dreams_app.app.DreamsPipeline'), \
+         patch('dreams_app.app.MongoClient'):
+        app = create_app(test_config={
+            'TESTING': True,
+            'SECRET_KEY': 'test-secret',
+            'MONGO_URI': 'mongodb://localhost:27017',
+            'MONGO_DB_NAME': 'dreams_test',
+            'UPLOAD_FOLDER': str(tmp_path / 'uploads'),
+        })
+        app.mongo = MagicMock()
+        yield app
 
 
 @pytest.fixture
@@ -97,6 +100,43 @@ def _make_mock_posts(user_id: str, count: int = 5):
             },
         })
     return posts
+
+
+def _login_as_admin(app, client):
+    account_id = '5f0000000000000000000001'
+    app.mongo.users.find_one.return_value = {
+        '_id': account_id,
+        'username': 'admin',
+        'role': 'admin',
+    }
+    app.dreams_pipeline.generate_narrative_metrics.return_value = {
+        'graph_summary': {
+            'node_count': 1,
+            'edge_count': 0,
+            'density': 0.0,
+            'connected_components': 1,
+            'is_dag': True,
+        },
+        'node_metrics': [],
+        'pattern_analysis': {
+            'common_transitions': [],
+            'emotional_cycles': [],
+            'label_distribution': {},
+        },
+        'edges': [],
+    }
+    with client.session_transaction() as session:
+        session['_user_id'] = account_id
+
+
+def _mock_database(posts):
+    mongo = MagicMock()
+    mongo.users = MagicMock()
+    mongo.__getitem__.side_effect = {
+        'posts': posts,
+        'participant_assignments': MagicMock(),
+    }.__getitem__
+    return mongo
 
 
 # ---------------------------------------------------------------------------
@@ -126,9 +166,8 @@ class TestGraphMetricsEndpoint:
         mock_collection.find = MagicMock(return_value=mock_find)
 
         with app.app_context():
-            app.mongo = {'posts': mock_collection}
-            # Bypass login_required
-            app.config['LOGIN_DISABLED'] = True
+            app.mongo = _mock_database(mock_collection)
+            _login_as_admin(app, client)
 
             resp = client.get('/api/analytics/graph-metrics/nonexistent_user')
             assert resp.status_code == 404
@@ -146,8 +185,8 @@ class TestGraphMetricsEndpoint:
         mock_collection.find = MagicMock(return_value=mock_find)
 
         with app.app_context():
-            app.mongo = {'posts': mock_collection}
-            app.config['LOGIN_DISABLED'] = True
+            app.mongo = _mock_database(mock_collection)
+            _login_as_admin(app, client)
 
             resp = client.get(f'/api/analytics/graph-metrics/{user_id}')
             assert resp.status_code == 200
@@ -165,8 +204,8 @@ class TestGraphMetricsEndpoint:
         mock_collection.find = MagicMock(return_value=mock_find)
 
         with app.app_context():
-            app.mongo = {'posts': mock_collection}
-            app.config['LOGIN_DISABLED'] = True
+            app.mongo = _mock_database(mock_collection)
+            _login_as_admin(app, client)
 
             resp = client.get(f'/api/analytics/graph-metrics/{user_id}')
             assert resp.status_code == 200
@@ -204,13 +243,13 @@ class TestGraphMetricsEndpoint:
     def test_invalid_user_id_returns_400(self, app, client):
         """User IDs with special characters or excessive length are rejected."""
         with app.app_context():
-            app.config['LOGIN_DISABLED'] = True
+            _login_as_admin(app, client)
             # Script injection attempt
             resp = client.get('/api/analytics/graph-metrics/<script>alert(1)</script>')
             assert resp.status_code in (400, 404)  # 404 from Flask if / in path
 
         with app.app_context():
-            app.config['LOGIN_DISABLED'] = True
+            _login_as_admin(app, client)
             # Excessively long user_id
             long_id = 'a' * 100
             resp = client.get(f'/api/analytics/graph-metrics/{long_id}')
@@ -225,13 +264,13 @@ class TestNarrativeDashboardRoute:
 
     def test_narrative_page_returns_200(self, app, client):
         with app.app_context():
-            app.config['LOGIN_DISABLED'] = True
+            _login_as_admin(app, client)
             resp = client.get('/dashboard/user/test_user/narrative')
             assert resp.status_code == 200
 
     def test_narrative_page_contains_d3(self, app, client):
         with app.app_context():
-            app.config['LOGIN_DISABLED'] = True
+            _login_as_admin(app, client)
             resp = client.get('/dashboard/user/test_user/narrative')
             html = resp.data.decode('utf-8')
             assert 'd3.min.js' in html
@@ -239,7 +278,7 @@ class TestNarrativeDashboardRoute:
 
     def test_narrative_page_contains_graph_container(self, app, client):
         with app.app_context():
-            app.config['LOGIN_DISABLED'] = True
+            _login_as_admin(app, client)
             resp = client.get('/dashboard/user/test_user/narrative')
             html = resp.data.decode('utf-8')
             assert 'narrative-graph' in html
@@ -248,7 +287,7 @@ class TestNarrativeDashboardRoute:
 
     def test_narrative_page_has_user_id(self, app, client):
         with app.app_context():
-            app.config['LOGIN_DISABLED'] = True
+            _login_as_admin(app, client)
             resp = client.get('/dashboard/user/my_user_42/narrative')
             html = resp.data.decode('utf-8')
             assert 'my_user_42' in html

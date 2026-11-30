@@ -14,6 +14,7 @@ import re
 
 from flask import jsonify, current_app
 from flask_login import login_required
+from dreams_app.app.authz import can_access_participant
 from . import bp
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,9 @@ def graph_metrics(user_id: str):
         if not _USER_ID_RE.match(user_id):
             logger.warning(f"Invalid user_id format: {user_id}")
             return jsonify({'error': 'Invalid user_id format'}), 400
+
+        if not can_access_participant(user_id):
+            return jsonify({'error': 'Forbidden'}), 403
 
         mongo = current_app.mongo['posts']
 
