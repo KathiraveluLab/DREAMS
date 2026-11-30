@@ -1,21 +1,27 @@
 # Data Models – DREAMS Platform
 
-This document outlines the data schema used across the four MongoDB collections in the DREAMS platform.
+This document outlines the data schema used across the MongoDB collections in the DREAMS platform.
 
 ---
 
 ## 1. Collection: `users`
 
-Stores admin credentials for platform access.
+Stores account credentials and account-level access information.
 
 | Field           | Type     | Description                      |
 |-----------------|----------|----------------------------------|
 | `_id`           | ObjectId | Unique MongoDB document ID       |
-| `username`      | string   | Admin username                   |
-| `email`         | string   | Admin email                      |
-| `password_hash` | string   | Secure password hash             |
+| `username`       | string   | Account username                         |
+| `email`          | string   | Account email                            |
+| `password_hash`  | string   | Secure password hash                     |
+| `role`           | string   | `participant`, `provider`, or `admin`    |
+| `participant_id` | string   | Participant represented by this account |
 
-> *Used with `Flask-Login` and `werkzeug.security` for admin-only authentication.*
+New registrations receive the `participant` role and a `participant_id` matching
+their account ID. Existing accounts without a `participant_id` use their account
+ID until a trusted operator maps them to a pseudonymous participant ID.
+Registration never accepts a role from the client. Provider and admin roles must
+be provisioned by a trusted operator.
 
 ---
 
@@ -26,7 +32,7 @@ Stores each uploaded image and associated metadata.
 | Field               | Type       | Description                            |
 |---------------------|------------|----------------------------------------|
 | `_id`               | ObjectId   | Document ID                            |
-| `user_id`           | string     | Pseudonymous or anonymous user ID      |
+| `user_id`           | string     | Participant ID associated with the post |
 | `caption`           | string     | User-written caption                   |
 | `timestamp`         | datetime   | Time of submission                     |
 | `image_path`        | string     | Path to stored image                   |
@@ -62,6 +68,10 @@ Stores each uploaded image and associated metadata.
 ```
 
 > `scores` is only present on posts analysed after it was added; older posts have just `label` and `score`.
+
+The participant ID normally defaults to the account ID for newly registered
+participants. For existing pseudonymous post IDs, an operator must set the
+account's `participant_id` to the corresponding participant ID.
 
 ---
 
@@ -113,10 +123,25 @@ Each theme entry includes:
 
 ---
 
-##  Access Control
+## 5. Collection: `participant_assignments`
 
-- Only the `users` collection is authenticated via Flask-Login.
-- All other collections are accessed programmatically by the backend and admin panel.
+Stores provider-to-participant access grants.
+
+| Field            | Type   | Description                              |
+|------------------|--------|------------------------------------------|
+| `provider_id`    | string | Account ID of the assigned provider      |
+| `participant_id` | string | Participant ID the provider may access   |
+
+Assignments are provisioned by a trusted operator; this change does not add an
+assignment-management page or API.
+
+## Access Control
+
+- Participants are linked to one participant ID.
+- Providers may be assigned access to participant IDs through
+  `participant_assignments`.
+- Admin access and assignment provisioning require trusted role management.
+- Registration always creates a participant account; clients cannot choose a role.
 
 ---
 
