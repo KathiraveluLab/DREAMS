@@ -40,6 +40,10 @@ def create_app(test_config=None):
     if flask_env != 'development' and (not secret or secret == 'dev'):
         raise RuntimeError('SECRET_KEY must be set to a secure value in production')
 
+    mongo_uri = app.config.get("MONGO_URI")
+    if not isinstance(mongo_uri, str) or not mongo_uri.strip():
+        raise RuntimeError("MONGO_URI must be set to a non-empty MongoDB URI")
+
     try:
         os.makedirs(app.instance_path)
     except OSError:
@@ -49,7 +53,7 @@ def create_app(test_config=None):
         os.makedirs(app.config["UPLOAD_FOLDER"])
 
     # MongoDB connection
-    client = MongoClient(app.config["MONGO_URI"])
+    client = MongoClient(mongo_uri)
     app.mongo = client[app.config["MONGO_DB_NAME"]]
     if not app.config.get("TESTING"):
         try:
