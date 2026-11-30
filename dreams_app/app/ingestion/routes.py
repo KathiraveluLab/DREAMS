@@ -166,7 +166,20 @@ def upload_post():
     # Delegate the heavy AI extraction sequence to the global pipeline.
     # Validation above ensures we only process decodable image files.
     pipeline = current_app.dreams_pipeline
-    pipeline_result = pipeline.process_new_post(user_id, image_path, caption, timestamp)
+    try:
+        pipeline_result = pipeline.process_new_post(
+            user_id, image_path, caption, timestamp
+        )
+    except Exception:
+        try:
+            os.remove(image_path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception(
+                "Failed to remove uploaded image after post processing failure"
+            )
+        raise
 
     post_doc = pipeline_result["post_doc"]
     caption_embedding = pipeline_result.get("caption_embedding")
