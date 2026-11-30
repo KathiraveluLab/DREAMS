@@ -1,4 +1,5 @@
 import io
+import os
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -73,3 +74,21 @@ def test_upload_uses_session_user_id(auth_client, stub_upload_deps):
     assert resp.status_code == 201
     assert resp.get_json()["user_id"] == "user-a"
     assert stub_upload_deps.process_new_post.call_args.args[0] == "user-a"
+
+
+def test_upload_removes_saved_image_if_post_processing_fails(
+    auth_client, app, mock_mongo, stub_upload_deps
+):
+    stub_upload_deps.process_new_post.side_effect = RuntimeError(
+        "sentiment processing failed"
+    )
+
+    with pytest.raises(RuntimeError, match="sentiment processing failed"):
+        auth_client.post(
+            "/api/upload",
+            data={"caption": "hi", "image": (make_png(), "x.png")},
+            content_type="multipart/form-data",
+        )
+
+    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
+    mock_mongo["posts"].insert_one.assert_not_called()
