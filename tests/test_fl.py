@@ -11,8 +11,14 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from dreams_app.app import create_app
 from dreams_app.app.fl_worker import run_federated_round
 
-def test_fl_loop():
-    app = create_app()
+def test_fl_loop(tmp_path):
+    app = create_app(test_config={
+        'TESTING': True,
+        'SECRET_KEY': 'test-secret',
+        'MONGO_URI': 'mongodb://localhost:27017',
+        'MONGO_DB_NAME': 'dreams_test',
+        'UPLOAD_FOLDER': str(tmp_path / 'uploads'),
+    })
     with app.app_context():
         mongo = app.mongo
         collection = mongo['posts']
@@ -68,7 +74,7 @@ def test_fl_loop():
         # 2. Run the Worker
         print("\n>>> TEST: Running FL Worker Step...")
         try:
-            run_federated_round()
+            run_federated_round(app=app)
         except Exception as e:
             print(f"!!! TEST FAILED: Worker crashed with error: {e}")
             # Cleanup
