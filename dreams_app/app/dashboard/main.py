@@ -414,12 +414,19 @@ def correct_chime():
     mongo = current_app.mongo['posts']
     
     # SECURITY: Rate limiting - max corrections per user per hour
+    # Count correction events, not posts: re-correcting one post must count each time.
     one_hour_ago = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
-    recent_corrections = mongo.count_documents({
-        'user_id': current_user.get_id(),
-        'correction_timestamp': {'$gte': one_hour_ago}
-    })
-    
+    recent = next(iter(mongo.aggregate([
+        {'$match': {
+            'user_id': current_user.get_id(),
+            'correction_history.timestamp': {'$gte': one_hour_ago},
+        }},
+        {'$unwind': '$correction_history'},
+        {'$match': {'correction_history.timestamp': {'$gte': one_hour_ago}}},
+        {'$count': 'n'},
+    ])), None)
+    recent_corrections = recent['n'] if recent else 0
+
     if recent_corrections >= MAX_CORRECTIONS_PER_HOUR:
         return jsonify({'success': False, 'error': 'Rate limit exceeded. Try again later.'}), 429
     

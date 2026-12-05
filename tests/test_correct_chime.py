@@ -1,8 +1,11 @@
 """Tests for POST /dashboard/correct_chime."""
 
+import datetime
 from unittest.mock import MagicMock, patch
 
 from bson.objectid import ObjectId
+
+from dreams_app.app.dashboard.main import MAX_CORRECTIONS_PER_HOUR
 
 USER_ID = '5f0000000000000000000001'
 POST_ID = '5f0000000000000000000002'
@@ -23,7 +26,7 @@ def _log_in(client, mock_mongo):
 def _posts(mock_mongo):
     """The mocked 'posts' collection used by the route."""
     posts = mock_mongo.__getitem__.return_value
-    posts.count_documents.return_value = 0
+    posts.aggregate.return_value = []
     return posts
 
 
@@ -70,7 +73,7 @@ def test_correct_chime_rejects_unknown_label(client, mock_mongo):
 def test_correct_chime_rate_limit(client, mock_mongo):
     _log_in(client, mock_mongo)
     posts = _posts(mock_mongo)
-    posts.count_documents.return_value = 10
+    posts.aggregate.return_value = [{'n': MAX_CORRECTIONS_PER_HOUR}]
 
     response = _correct(client)
 
@@ -109,3 +112,73 @@ def test_correct_chime_returns_404_when_nothing_changed(client, mock_mongo):
 
     assert response.status_code == 404
     trigger.assert_not_called()
+
+
+# The tests below use mongomock so the real rate-limit query runs.
+
+
+def _real_db_log_in(app, client):
+    import mongomock
+
+    app.mongo = mongomock.MongoClient().db
+    user_id = str(
+        app.mongo.users.insert_one(
+            {'username': 'alice', 'email': 'a@example.com', 'password_hash': 'x'}
+        ).inserted_id
+    )
+    with client.session_transaction() as session:
+        session['_user_id'] = user_id
+    return user_id
+
+
+def _new_post(app, user_id):
+    return str(app.mongo.posts.insert_one({'user_id': user_id}).inserted_id)
+
+
+def test_correct_chime_rate_limit_counts_repeated_corrections(app, client):
+    user_id = _real_db_log_in(app, client)
+    post_id = _new_post(app, user_id)
+
+    with patch(FL_TRIGGER):
+        codes = [
+            _correct(client, post_id=post_id).status_code
+            for _ in range(MAX_CORRECTIONS_PER_HOUR + 1)
+        ]
+
+    assert codes[:-1] == [200] * MAX_CORRECTIONS_PER_HOUR
+    assert codes[-1] == 429
+
+
+def test_correct_chime_rate_limit_counts_across_posts(app, client):
+    user_id = _real_db_log_in(app, client)
+
+    with patch(FL_TRIGGER):
+        codes = [
+            _correct(client, post_id=_new_post(app, user_id)).status_code
+            for _ in range(MAX_CORRECTIONS_PER_HOUR + 1)
+        ]
+
+    assert codes[-1] == 429
+
+
+def test_correct_chime_rate_limit_ignores_old_and_other_users_corrections(app, client):
+    user_id = _real_db_log_in(app, client)
+    old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)
+    app.mongo.posts.insert_one({
+        'user_id': user_id,
+        'correction_history': [
+            {'label': 'Hope', 'timestamp': old, 'user_id': user_id}
+        ] * MAX_CORRECTIONS_PER_HOUR,
+    })
+    recent = datetime.datetime.now(datetime.timezone.utc)
+    app.mongo.posts.insert_one({
+        'user_id': 'someone-else',
+        'correction_history': [
+            {'label': 'Hope', 'timestamp': recent, 'user_id': 'someone-else'}
+        ] * MAX_CORRECTIONS_PER_HOUR,
+    })
+
+    with patch(FL_TRIGGER):
+        response = _correct(client, post_id=_new_post(app, user_id))
+
+    assert response.status_code == 200
