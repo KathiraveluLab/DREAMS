@@ -3,6 +3,7 @@
 import datetime
 from unittest.mock import MagicMock, patch
 
+import pytest
 from bson.objectid import ObjectId
 
 from dreams_app.app.dashboard.main import MAX_CORRECTIONS_PER_HOUR
@@ -176,6 +177,40 @@ def test_correct_chime_rate_limit_ignores_old_and_other_users_corrections(app, c
         'correction_history': [
             {'label': 'Hope', 'timestamp': recent, 'user_id': 'someone-else'}
         ] * MAX_CORRECTIONS_PER_HOUR,
+    })
+
+    with patch(FL_TRIGGER):
+        response = _correct(client, post_id=_new_post(app, user_id))
+
+    assert response.status_code == 200
+
+
+def _corrections(user_id, minutes_ago, count):
+    when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes_ago)
+    return [{'label': 'Hope', 'timestamp': when, 'user_id': user_id}] * count
+
+
+@pytest.mark.parametrize('minutes_ago, expected', [(59, 429), (61, 200)])
+def test_correct_chime_rate_limit_one_hour_window(app, client, minutes_ago, expected):
+    user_id = _real_db_log_in(app, client)
+    app.mongo.posts.insert_one({
+        'user_id': user_id,
+        'correction_history': _corrections(user_id, minutes_ago, MAX_CORRECTIONS_PER_HOUR),
+    })
+
+    with patch(FL_TRIGGER):
+        response = _correct(client, post_id=_new_post(app, user_id))
+
+    assert response.status_code == expected
+
+
+def test_correct_chime_rate_limit_ignores_old_entries_in_recent_post(app, client):
+    user_id = _real_db_log_in(app, client)
+    app.mongo.posts.insert_one({
+        'user_id': user_id,
+        'correction_history': (
+            _corrections(user_id, 61, MAX_CORRECTIONS_PER_HOUR) + _corrections(user_id, 1, 1)
+        ),
     })
 
     with patch(FL_TRIGGER):
