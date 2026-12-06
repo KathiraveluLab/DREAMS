@@ -1,5 +1,5 @@
 # Core dependencies
-numpy>=2.5.2
+numpy>=2.5.5
 pandas>=2.0.0
 scikit-learn>=1.9.1
 networkx>=3.7
