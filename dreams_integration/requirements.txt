@@ -60,7 +60,7 @@ optree==0.17.0
 packaging==25.0
 pandas==3.0.3
 pillow==13.0.0
-protobuf==7.34.1
+protobuf==7.36.2
 Pygments==2.20.0
 PySocks==1.7.1
 python-dateutil==2.9.0.post0
