@@ -5,7 +5,7 @@ certifi==2026.11.20
 charset-normalizer==3.4.7
 click==8.3.3
 deepface==0.0.99
-filelock==4.2.1
+filelock==4.3.0
 fire==0.7.0
 Flask==3.1.3
 flask-cors==6.0.2
@@ -72,7 +72,7 @@ retina-face==0.0.17
 rich==14.3.3
 safetensors==0.5.3
 six==1.17.0
-soupsieve==2.9
+soupsieve==4.0
 sympy==1.14.0
 tensorboard==2.19.0
 tensorboard-data-server==0.7.2
