@@ -94,6 +94,30 @@ class TestBuildPlaceTrajectories:
         result = build_place_trajectories(visits)
         assert result['park'].trend['Hope'] == 0.0
 
+    def test_simultaneous_visits_have_zero_slopes_and_keep_per_visit_volatility(self):
+        visits = [
+            make_visit('park', 0, hope=0.25, connectedness=0.5),
+            make_visit('park', 0, hope=0.75, connectedness=0.5),
+        ]
+
+        trajectory = build_place_trajectories(visits)['park']
+
+        assert trajectory.visit_count == 2
+        assert trajectory.visits == visits
+        assert trajectory.volatility == pytest.approx((0.0625 / 5) ** 0.5)
+        assert all(slope == 0.0 for slope in trajectory.trend.values())
+
+    def test_trend_uses_visit_order_for_unevenly_spaced_timestamps(self):
+        visits = [
+            make_visit('park', 0, hope=0.1, connectedness=0.5),
+            make_visit('park', 1, hope=0.5, connectedness=0.5),
+            make_visit('park', 30, hope=0.9, connectedness=0.5),
+        ]
+
+        trajectory = build_place_trajectories(visits)['park']
+
+        assert trajectory.trend['Hope'] == pytest.approx(0.4)
+
     def test_volatility_non_negative(self, mixed_visits):
         result = build_place_trajectories(mixed_visits)
         for traj in result.values():
@@ -157,6 +181,15 @@ class TestDetectRecoveryCorrelations:
         trajs = build_place_trajectories(visits)
         result = detect_recovery_correlations(trajs, min_visits=2, trend_threshold=0.0)
         assert result == []
+
+    def test_recovery_correlations_require_distinct_visit_times(self):
+        visits = [
+            make_visit('park', 0, hope=0.1, connectedness=0.5),
+            make_visit('park', 0, hope=0.9, connectedness=0.5),
+        ]
+        trajectories = build_place_trajectories(visits)
+
+        assert detect_recovery_correlations(trajectories, trend_threshold=-0.01) == []
 
     def test_custom_recovery_dimensions(self, improving_church_visits):
         trajs = build_place_trajectories(improving_church_visits)
