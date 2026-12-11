@@ -1,6 +1,7 @@
 import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import groupby
 from typing import Dict, List, Optional, Tuple
 
 
@@ -32,7 +33,7 @@ class PlaceTypeTrajectory:
 
     place_type   : category of place
     visits       : chronologically ordered list of PlaceVisit
-    trend        : per-dimension slope (positive = improving over time)
+    trend        : per-dimension slope across distinct visit times
     volatility   : RMS of standard deviations across CHIME dimensions
     visit_count  : total number of visits
     """
@@ -42,10 +43,19 @@ class PlaceTypeTrajectory:
     volatility: float
     visit_count: int
 
+    @property
+    def has_distinct_visit_times(self) -> bool:
+        """Return whether the chronologically ordered visits span more than one instant."""
+        return len(self.visits) >= 2 and _utc(self.visits[0].timestamp) != _utc(
+            self.visits[-1].timestamp
+        )
+
 
 def _utc(ts: datetime) -> datetime:
-    """Treat a naive timestamp as UTC so naive and aware ones can be ordered together."""
-    return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts
+    """Normalize timestamps to UTC, interpreting naive timestamps as UTC."""
+    if ts.utcoffset() is None:
+        return ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(timezone.utc)
 
 
 def build_place_trajectories(
@@ -55,9 +65,9 @@ def build_place_trajectories(
     Group visits by place type and compute emotional trajectory per type.
 
     For each place type, computes:
-    - trend: linear slope of each CHIME dimension over visits
-      (positive = dimension is increasing across visits = improving)
-    - volatility: mean RMS std-dev across CHIME dimensions
+    - trend: linear slope of each CHIME dimension over ordered distinct times,
+      using the mean score of simultaneous visits
+    - volatility: RMS of per-visit standard deviations across CHIME dimensions
 
     Args:
         visits: List of PlaceVisit objects, any order. Naive timestamps are
@@ -77,23 +87,35 @@ def build_place_trajectories(
     for place_type, place_visits in grouped.items():
         n = len(place_visits)
 
-        x_mean = (n - 1) / 2.0
-        denominator = n * (n**2 - 1) / 12.0
+        visits_by_time = [
+            list(time_visits)
+            for _, time_visits in groupby(place_visits, key=lambda v: _utc(v.timestamp))
+        ]
+        time_count = len(visits_by_time)
+        x_mean = (time_count - 1) / 2.0
+        denominator = time_count * (time_count**2 - 1) / 12.0
 
         trend: Dict[str, float] = {}
         total_variance = 0.0
 
         for dim in CHIME_DIMENSIONS:
             scores = [v.chime.get(dim, 0.0) for v in place_visits]
-            y_mean = sum(scores) / n
+            visit_mean = sum(scores) / n
+            total_variance += sum((s - visit_mean) ** 2 for s in scores) / n
 
             if denominator == 0:
                 trend[dim] = 0.0
             else:
-                numerator = sum((i - x_mean) * (s - y_mean) for i, s in enumerate(scores))
+                time_scores = [
+                    math.fsum(v.chime.get(dim, 0.0) for v in time_visits) / len(time_visits)
+                    for time_visits in visits_by_time
+                ]
+                time_mean = sum(time_scores) / time_count
+                numerator = sum(
+                    (i - x_mean) * (score - time_mean)
+                    for i, score in enumerate(time_scores)
+                )
                 trend[dim] = numerator / denominator
-
-            total_variance += sum((s - y_mean) ** 2 for s in scores) / n
 
         volatility = math.sqrt(total_variance / len(CHIME_DIMENSIONS))
 
@@ -119,6 +141,7 @@ def detect_recovery_correlations(
 
     A positive trend in Hope or Connectedness across visits to a place type
     suggests that place is contributing to recovery for this person.
+    A trajectory must span at least two distinct visit times.
 
     Args:
         trajectories: Output of build_place_trajectories()
@@ -135,7 +158,7 @@ def detect_recovery_correlations(
 
     correlations = []
     for place_type, traj in trajectories.items():
-        if traj.visit_count < min_visits:
+        if traj.visit_count < min_visits or not traj.has_distinct_visit_times:
             continue
         for dim in recovery_dimensions:
             slope = traj.trend.get(dim, 0.0)
