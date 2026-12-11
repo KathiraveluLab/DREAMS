@@ -217,3 +217,75 @@ def test_correct_chime_rate_limit_ignores_old_entries_in_recent_post(app, client
         response = _correct(client, post_id=_new_post(app, user_id))
 
     assert response.status_code == 200
+
+
+def _real_db_log_in_mapped(app, client, participant_id):
+    import mongomock
+
+    app.mongo = mongomock.MongoClient().db
+    account_id = str(
+        app.mongo.users.insert_one({
+            'username': 'alice',
+            'email': 'a@example.com',
+            'password_hash': 'x',
+            'role': 'participant',
+            'participant_id': participant_id,
+        }).inserted_id
+    )
+    with client.session_transaction() as session:
+        session['_user_id'] = account_id
+    return account_id
+
+
+def test_correct_chime_updates_post_of_mapped_participant(app, client):
+    account_id = _real_db_log_in_mapped(app, client, 'p-001')
+    post_id = _new_post(app, 'p-001')
+
+    with patch(FL_TRIGGER):
+        response = _correct(client, post_id=post_id)
+
+    assert response.status_code == 200
+    post = app.mongo.posts.find_one({'_id': ObjectId(post_id)})
+    assert post['corrected_label'] == 'Hope'
+    # The audit trail records the account that made the correction.
+    assert post['correction_history'][0]['user_id'] == account_id
+
+
+def test_correct_chime_rate_limit_counts_mapped_participant_posts(app, client):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    app.mongo.posts.insert_one({
+        'user_id': 'p-001',
+        'correction_history': _corrections('p-001', 5, MAX_CORRECTIONS_PER_HOUR),
+    })
+
+    with patch(FL_TRIGGER):
+        response = _correct(client, post_id=_new_post(app, 'p-001'))
+
+    assert response.status_code == 429
+
+
+@pytest.mark.parametrize('role', ['provider', 'admin'])
+def test_correct_chime_rejects_non_participant_roles(app, client, role):
+    import mongomock
+
+    app.mongo = mongomock.MongoClient().db
+    staff_id = str(
+        app.mongo.users.insert_one({
+            'username': 'staff',
+            'email': 'staff@example.com',
+            'password_hash': 'x',
+            'role': role,
+        }).inserted_id
+    )
+    with client.session_transaction() as session:
+        session['_user_id'] = staff_id
+    post_id = _new_post(app, 'p-001')
+
+    with patch(FL_TRIGGER) as trigger:
+        response = _correct(client, post_id=post_id)
+
+    assert response.status_code == 403
+    post = app.mongo.posts.find_one({'_id': ObjectId(post_id)})
+    assert 'corrected_label' not in post
+    assert 'correction_history' not in post
+    trigger.assert_not_called()

@@ -110,8 +110,13 @@ def _store_embeddings_background(post_id, user_id, caption_embedding, image_embe
 @bp.route('/upload', methods=['POST'])
 @login_required
 def upload_post():
+    # Only participants add their own posts; providers and admins only view.
+    if getattr(current_user, 'role', None) != 'participant':
+        return jsonify({'error': 'Forbidden: only participants can upload posts'}), 403
+
     # Owner comes from the authenticated session, never from the client.
-    user_id = current_user.get_id()
+    # Posts belong to the participant, not the login account.
+    user_id = current_user.participant_id
 
     # If the client sends a user_id anyway, it must match the session.
     # A mismatch means someone is deliberately trying to write as another user.
