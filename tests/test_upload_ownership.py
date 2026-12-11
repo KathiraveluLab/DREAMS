@@ -12,7 +12,7 @@ ROUTES = "dreams_app.app.ingestion.routes"  # actual package path
 @pytest.fixture
 def user_a():
     """Pretend user A is the authenticated session user."""
-    fake_user = MagicMock()
+    fake_user = MagicMock(participant_id="user-a", role="participant")
     fake_user.get_id.return_value = "user-a"
     with patch(f"{ROUTES}.current_user", fake_user, create=True):
         yield fake_user
@@ -74,6 +74,42 @@ def test_upload_uses_session_user_id(auth_client, stub_upload_deps):
     assert resp.status_code == 201
     assert resp.get_json()["user_id"] == "user-a"
     assert stub_upload_deps.process_new_post.call_args.args[0] == "user-a"
+
+
+def test_upload_stores_post_under_mapped_participant_id(app, stub_upload_deps):
+    mapped_user = MagicMock(participant_id="p-001", role="participant")
+    mapped_user.get_id.return_value = "account-a"
+    app.config["LOGIN_DISABLED"] = True
+
+    with patch(f"{ROUTES}.current_user", mapped_user, create=True):
+        resp = app.test_client().post(
+            "/api/upload",
+            data={"caption": "hi", "image": (make_png(), "x.png")},
+            content_type="multipart/form-data",
+        )
+
+    assert resp.status_code == 201
+    assert resp.get_json()["user_id"] == "p-001"
+    assert stub_upload_deps.process_new_post.call_args.args[0] == "p-001"
+
+
+@pytest.mark.parametrize("role", ["provider", "admin"])
+def test_upload_rejects_non_participant_roles(app, mock_mongo, stub_upload_deps, role):
+    staff_user = MagicMock(participant_id=None, role=role)
+    staff_user.get_id.return_value = "staff-account"
+    app.config["LOGIN_DISABLED"] = True
+
+    with patch(f"{ROUTES}.current_user", staff_user, create=True):
+        resp = app.test_client().post(
+            "/api/upload",
+            data={"caption": "hi", "image": (make_png(), "x.png")},
+            content_type="multipart/form-data",
+        )
+
+    assert resp.status_code == 403
+    stub_upload_deps.process_new_post.assert_not_called()
+    mock_mongo["posts"].insert_one.assert_not_called()
+    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
 
 
 def test_upload_removes_saved_image_if_post_processing_fails(

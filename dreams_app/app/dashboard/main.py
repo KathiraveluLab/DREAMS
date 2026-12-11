@@ -394,6 +394,10 @@ def thematic_refresh(user_id):
 @bp.route('/correct_chime', methods=['POST'])
 @login_required
 def correct_chime():
+    # Only participants correct their own posts; providers and admins only view.
+    if getattr(current_user, 'role', None) != 'participant':
+        return jsonify({'success': False, 'error': 'Forbidden: only participants can correct posts'}), 403
+
     data = request.get_json()
     post_id = data.get('post_id')
     corrected_label = data.get('corrected_label')
@@ -418,7 +422,7 @@ def correct_chime():
     one_hour_ago = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
     recent = next(iter(mongo.aggregate([
         {'$match': {
-            'user_id': current_user.get_id(),
+            'user_id': current_user.participant_id,
             'correction_history.timestamp': {'$gte': one_hour_ago},
         }},
         {'$unwind': '$correction_history'},
@@ -433,7 +437,7 @@ def correct_chime():
     # Step 1: ALWAYS save the correction to the queue first
     now = datetime.datetime.now(datetime.timezone.utc)
     result = mongo.update_one(
-        {'_id': post_object_id, 'user_id': current_user.get_id()},
+        {'_id': post_object_id, 'user_id': current_user.participant_id},
         {
             '$set': {
                 'corrected_label': corrected_label,  # Current correction
