@@ -83,13 +83,13 @@ BOB_SMITH_DATA = {}
 BOB_SMITH_IMAGES = []
 BOB_SMITH_CAPTIONS = {}  # image_path -> description
 try:
-    with open(BOB_SMITH_JSON_PATH) as f:
+    with open(BOB_SMITH_JSON_PATH, encoding="UTF-8") as f:
         BOB_SMITH_DATA = json.load(f)
     for photo in BOB_SMITH_DATA.get("photos", []):
         img_path = f"/static/sample-data/bob-smith/{photo['filename']}"
         BOB_SMITH_IMAGES.append(img_path)
         BOB_SMITH_CAPTIONS[img_path] = photo.get("description", "")
-    print(f"✅ Loaded bob-smith sample data: {len(BOB_SMITH_IMAGES)} images")
+    print(f"Loaded bob-smith sample data: {len(BOB_SMITH_IMAGES)} images")
 except (FileNotFoundError, json.JSONDecodeError) as e:
     print(f"Could not load or parse bob-smith.json: {e}")
 
