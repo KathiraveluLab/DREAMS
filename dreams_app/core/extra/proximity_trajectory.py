@@ -32,7 +32,7 @@ class PlaceTypeTrajectory:
     Emotional trajectory for a single place type over time.
 
     place_type   : category of place
-    visits       : chronologically ordered list of PlaceVisit
+    visits       : list of PlaceVisit objects, sorted by build_place_trajectories
     trend        : per-dimension slope across distinct visit times
     volatility   : RMS of standard deviations across CHIME dimensions
     visit_count  : total number of visits
@@ -45,10 +45,13 @@ class PlaceTypeTrajectory:
 
     @property
     def has_distinct_visit_times(self) -> bool:
-        """Return whether the chronologically ordered visits span more than one instant."""
-        return len(self.visits) >= 2 and _utc(self.visits[0].timestamp) != _utc(
-            self.visits[-1].timestamp
-        )
+        """Return whether the visits span more than one instant, in any order."""
+        if len(self.visits) < 2:
+            return False
+
+        visits = iter(self.visits)
+        first_time = _utc(next(visits).timestamp)
+        return any(_utc(visit.timestamp) != first_time for visit in visits)
 
 
 def _utc(ts: datetime) -> datetime:
@@ -67,7 +70,7 @@ def build_place_trajectories(
     For each place type, computes:
     - trend: linear slope of each CHIME dimension over ordered distinct times,
       using the mean score of simultaneous visits
-    - volatility: RMS of per-visit standard deviations across CHIME dimensions
+    - volatility: RMS of the per-dimension standard deviations across all visits
 
     Args:
         visits: List of PlaceVisit objects, any order. Naive timestamps are
@@ -87,37 +90,39 @@ def build_place_trajectories(
     for place_type, place_visits in grouped.items():
         n = len(place_visits)
 
+        visit_variances = []
+        for dim in CHIME_DIMENSIONS:
+            scores = [v.chime.get(dim, 0.0) for v in place_visits]
+            visit_mean = math.fsum(scores) / n
+            squared_deviations = ((score - visit_mean) ** 2 for score in scores)
+            visit_variances.append(math.fsum(squared_deviations) / n)
+
+        volatility = math.sqrt(math.fsum(visit_variances) / len(CHIME_DIMENSIONS))
+
+        # Average simultaneous visits so each timestamp has equal weight in the
+        # regression. The visit count and volatility use individual visits.
         visits_by_time = [
             list(time_visits)
             for _, time_visits in groupby(place_visits, key=lambda v: _utc(v.timestamp))
         ]
         time_count = len(visits_by_time)
-        x_mean = (time_count - 1) / 2.0
-        denominator = time_count * (time_count**2 - 1) / 12.0
-
-        trend: Dict[str, float] = {}
-        total_variance = 0.0
-
-        for dim in CHIME_DIMENSIONS:
-            scores = [v.chime.get(dim, 0.0) for v in place_visits]
-            visit_mean = sum(scores) / n
-            total_variance += sum((s - visit_mean) ** 2 for s in scores) / n
-
-            if denominator == 0:
-                trend[dim] = 0.0
-            else:
+        if time_count < 2:
+            trend = dict.fromkeys(CHIME_DIMENSIONS, 0.0)
+        else:
+            x_mean = (time_count - 1) / 2.0
+            denominator = time_count * (time_count**2 - 1) / 12.0
+            trend = {}
+            for dim in CHIME_DIMENSIONS:
                 time_scores = [
                     math.fsum(v.chime.get(dim, 0.0) for v in time_visits) / len(time_visits)
                     for time_visits in visits_by_time
                 ]
-                time_mean = sum(time_scores) / time_count
-                numerator = sum(
+                time_mean = math.fsum(time_scores) / time_count
+                numerator = math.fsum(
                     (i - x_mean) * (score - time_mean)
                     for i, score in enumerate(time_scores)
                 )
                 trend[dim] = numerator / denominator
-
-        volatility = math.sqrt(total_variance / len(CHIME_DIMENSIONS))
 
         trajectories[place_type] = PlaceTypeTrajectory(
             place_type=place_type,

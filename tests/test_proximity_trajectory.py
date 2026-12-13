@@ -54,6 +54,31 @@ def mixed_visits(improving_church_visits, declining_hospital_visits):
     return improving_church_visits + declining_hospital_visits
 
 
+@pytest.mark.parametrize(
+    ('timestamps', 'expected'),
+    [
+        ([], False),
+        ([datetime(2024, 1, 1)], False),
+        ([datetime(2024, 1, 1), datetime(2024, 1, 1)], False),
+        ([datetime(2024, 1, 1), datetime(2024, 1, 2), datetime(2024, 1, 1)], True),
+        (
+            [
+                datetime(2024, 1, 1),
+                datetime(2024, 1, 1, tzinfo=timezone.utc),
+                datetime(2023, 12, 31, 15, tzinfo=timezone(timedelta(hours=-9))),
+            ],
+            False,
+        ),
+    ],
+    ids=['empty', 'single', 'same-instant', 'unsorted', 'equivalent-offsets'],
+)
+def test_distinct_visit_times_on_directly_constructed_trajectory(timestamps, expected):
+    visits = [PlaceVisit('park', timestamp, {}) for timestamp in timestamps]
+    trajectory = PlaceTypeTrajectory('park', visits, {}, 0.0, len(visits))
+
+    assert trajectory.has_distinct_visit_times is expected
+
+
 # ---------------------------------------------------------------------------
 # build_place_trajectories
 # ---------------------------------------------------------------------------
@@ -117,6 +142,21 @@ class TestBuildPlaceTrajectories:
         trajectory = build_place_trajectories(visits)['park']
 
         assert trajectory.trend['Hope'] == pytest.approx(0.4)
+
+    def test_trend_weights_each_timestamp_equally(self):
+        visits = [
+            make_visit('park', 0, hope=0.1, connectedness=0.5),
+            make_visit('park', 0, hope=0.2, connectedness=0.5),
+            make_visit('park', 0, hope=0.3, connectedness=0.5),
+            make_visit('park', 1, hope=0.8, connectedness=0.5),
+            make_visit('park', 2, hope=0.6, connectedness=0.5),
+        ]
+
+        trajectory = build_place_trajectories(visits)['park']
+
+        assert trajectory.visit_count == 5
+        # The three timestamp means give a slope of 0.2. Per-visit weighting gives 0.25.
+        assert trajectory.trend['Hope'] == pytest.approx(0.2)
 
     def test_volatility_non_negative(self, mixed_visits):
         result = build_place_trajectories(mixed_visits)
