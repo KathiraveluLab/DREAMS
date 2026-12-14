@@ -399,9 +399,12 @@ def correct_chime():
         return jsonify({'success': False, 'error': 'Forbidden: only participants can correct posts'}), 403
 
     data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'Invalid request body'}), 400
+
     post_id = data.get('post_id')
     corrected_label = data.get('corrected_label')
-    
+
     if not all([post_id, corrected_label]):
         return jsonify({'success': False, 'error': 'Missing fields'}), 400
     
@@ -412,7 +415,7 @@ def correct_chime():
         return jsonify({'success': False, 'error': 'Invalid post ID format'}), 400
     
     # SECURITY: Validate label is in allowed set
-    if corrected_label not in VALID_CHIME_LABELS:
+    if not isinstance(corrected_label, str) or corrected_label not in VALID_CHIME_LABELS:
         return jsonify({'success': False, 'error': 'Invalid label value'}), 400
     
     mongo = current_app.mongo['posts']
