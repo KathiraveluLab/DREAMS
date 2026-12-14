@@ -63,6 +63,25 @@ class TestEmotionTimelineImmutability:
         with pytest.raises(TypeError):
             timeline.events[0] = None
 
+    def test_timeline_normalizes_list_events_to_tuple(self):
+        """Passing a list of events should normalize to an immutable, hashable tuple."""
+        event1 = EmotionEvent(
+            timestamp=datetime(2024, 12, 1, 8, 0, 0),
+            emotion_label='joy'
+        )
+        event2 = EmotionEvent(
+            timestamp=datetime(2024, 12, 1, 9, 0, 0),
+            emotion_label='neutral'
+        )
+        timeline = EmotionTimeline(
+            subject_id='person_01',
+            events=[event1, event2]
+        )
+
+        assert isinstance(timeline.events, tuple)
+        assert timeline.events == (event1, event2)
+        assert isinstance(hash(timeline), int)
+
 
 class TestTimelineBuilder:
     """Test timeline builder sorts events by timestamp."""
