@@ -44,3 +44,34 @@ def test_summary_of_empty_timeline():
     assert summary["event_count"] == 0
     assert summary["events"] == []
     assert summary["first_event"] is None
+
+
+def test_csv_rows_of_empty_timeline():
+    timeline = EmotionTimeline(subject_id="alice", events=())
+    rows = timeline_to_csv_rows(timeline)
+
+    assert rows == []
+
+
+def test_summary_of_single_event():
+    event = EmotionEvent(timestamp=datetime(2026, 1, 1), emotion_label="positive", score=0.9)
+    timeline = EmotionTimeline(subject_id="alice", events=(event,))
+    summary = timeline_events_summary(timeline)
+
+    assert summary["event_count"] == 1
+    assert summary["time_span_seconds"] == 0.0
+
+
+def test_summary_keeps_events_and_metadata():
+    event = EmotionEvent(
+        timestamp=datetime(2026, 1, 1),
+        emotion_label="positive",
+        score=0.9,
+        metadata={"place": "beach"},
+    )
+    timeline = EmotionTimeline(subject_id="alice", events=(event,), metadata={"source": "test"})
+    summary = timeline_events_summary(timeline)
+
+    assert summary["metadata"] == {"source": "test"}
+    assert summary["events"][0]["emotion_label"] == "positive"
+    assert summary["events"][0]["metadata"] == {"place": "beach"}
