@@ -93,7 +93,7 @@ def build_location_trend_summaries(
         dominant_dimension, dominant_score = get_dominant_chime_dimension(signature)
 
         trend = None
-        if trajectory.visit_count >= 2:
+        if trajectory.has_distinct_visit_times:
             trend_summary = trend_summaries[place_type]
             direction = {
                 "improving": "increasing",

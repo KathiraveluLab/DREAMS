@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from dreams_app.core.extra.location_analysis import build_location_trend_summaries
 
 
@@ -25,6 +27,15 @@ def _post(timestamp, place_type, scores):
         "location": {"place_category": place_type},
         "chime_analysis": {"scores": scores},
     }
+
+
+@pytest.fixture
+def simultaneous_park_posts():
+    timestamp = datetime(2026, 1, 1, 12)
+    return [
+        _post(timestamp, "park", _scores(0.1) | {"Connectedness": 0.6}),
+        _post(timestamp, "park", _scores(0.6) | {"Connectedness": 0.1}),
+    ]
 
 
 def _log_in(client, mock_mongo):
@@ -60,6 +71,46 @@ def test_location_summaries_group_posts_and_describe_chime_trend():
         "slope": 0.4,
     }
     assert summaries[1]["trend"] is None
+
+
+def test_location_summaries_suppress_trends_for_simultaneous_visits(simultaneous_park_posts):
+    a, b = simultaneous_park_posts
+    first, = build_location_trend_summaries([a, b])
+    second, = build_location_trend_summaries([b, a])
+
+    assert first["visit_count"] == second["visit_count"] == 2
+    assert first["trend"] is second["trend"] is None
+    assert first == second
+
+
+def test_location_summaries_average_simultaneous_visits_for_the_slope(simultaneous_park_posts):
+    a, b = simultaneous_park_posts
+    later = _post(a["timestamp"] + timedelta(hours=2), "park", _scores(0.75))
+
+    for posts in ([a, b, later], [b, a, later]):
+        summary, = build_location_trend_summaries(posts)
+
+        assert summary["visit_count"] == 3
+        assert summary["average_chime_scores"]["Hope"] == 0.4833
+        assert summary["trend"] == {
+            "dimension": "Hope",
+            "direction": "increasing",
+            "slope": pytest.approx(0.40),
+        }
+
+
+def test_location_summaries_group_equivalent_timestamps():
+    timestamp = datetime(2026, 1, 1, 12)
+    posts = [
+        _post(timestamp, "park", _scores(0.1)),
+        _post(timestamp.replace(tzinfo=timezone.utc), "park", _scores(0.4)),
+        _post("2026-01-01T03:00:00-09:00", "park", _scores(0.7)),
+    ]
+
+    summary, = build_location_trend_summaries(posts)
+
+    assert summary["visit_count"] == 3
+    assert summary["trend"] is None
 
 
 def test_location_summaries_skip_posts_without_complete_analysis_data():
@@ -123,6 +174,20 @@ def test_location_analysis_page_uses_only_projected_aggregates(client, mock_mong
             "chime_analysis.scores": 1,
         },
     )
+
+
+def test_location_analysis_page_requires_distinct_visit_times(client, mock_mongo, simultaneous_park_posts):
+    _log_in(client, mock_mongo)
+    mock_mongo["posts"].find.return_value.sort.return_value = simultaneous_park_posts
+
+    response = client.get(f"/dashboard/user/{PARTICIPANT_ID}/location_analysis")
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "2 eligible visits" in html
+    assert "score is increasing" not in html
+    assert "score is decreasing" not in html
+    assert "Visits at two distinct times are needed to describe a trend." in html
 
 
 def test_location_analysis_page_shows_empty_state(client, mock_mongo):
