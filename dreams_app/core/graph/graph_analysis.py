@@ -51,6 +51,7 @@ _EMPTY_RESPONSE: Dict[str, Any] = {
 
 _MAX_TRANSITIONS = 10
 _MAX_CYCLES = 20
+_MIN_DISTANCE = 1e-9
 
 
 def analyze_narrative_graph(graph: TemporalNarrativeGraph) -> Dict[str, Any]:
@@ -131,7 +132,11 @@ def _compute_node_metrics(G: nx.DiGraph) -> List[Dict[str, Any]]:
     degree_cent = nx.degree_centrality(G)
     in_degree_cent = nx.in_degree_centrality(G)
     out_degree_cent = nx.out_degree_centrality(G)
-    betweenness_cent = nx.betweenness_centrality(G, weight='weight')
+    # networkx reads edge weights as distances, but ours are strengths (1.0 = closest).
+    # Invert them, and keep them above zero as networkx requires.
+    for _, _, attrs in G.edges(data=True):
+        attrs["distance"] = max(1.0 - attrs["weight"], _MIN_DISTANCE)
+    betweenness_cent = nx.betweenness_centrality(G, weight="distance")
     try:
         pagerank_cent = nx.pagerank(G, weight='weight')
     except Exception:

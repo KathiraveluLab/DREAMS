@@ -231,6 +231,16 @@ class TestNodeMetrics:
         assert betweenness[1] >= betweenness[0]
         assert betweenness[1] >= betweenness[2]
 
+    def test_bridge_episode_has_highest_betweenness(self, base_time):
+        eps = [make_episode(base_time, hours, 1, ["positive"]) for hours in (0, 72, 144)]
+        result = analyze_narrative_graph(
+            build_narrative_graph(eps, adjacency_threshold=timedelta(days=7))
+        )
+        betweenness = [n["betweenness_centrality"] for n in result["node_metrics"]]
+
+        # Day 3 sits between day 0 and day 6.
+        assert betweenness == [0.0, 0.5, 0.0]
+
     def test_emotion_label_derived_from_majority(self, base_time):
         ep = make_episode(base_time, 0, 2, ["negative", "negative", "positive"])
         result = analyze_narrative_graph(build_narrative_graph([ep]))
