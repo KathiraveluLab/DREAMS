@@ -71,6 +71,28 @@ def test_correct_chime_rejects_unknown_label(client, mock_mongo):
     assert response.get_json()['error'] == 'Invalid label value'
 
 
+@pytest.mark.parametrize('body', ['null', '[]', '"text"'])
+def test_correct_chime_rejects_non_object_body(client, mock_mongo, body):
+    _log_in(client, mock_mongo)
+
+    response = client.post(
+        '/dashboard/correct_chime', data=body, content_type='application/json'
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()['error'] == 'Invalid request body'
+
+
+@pytest.mark.parametrize('label', [['Hope'], {'a': 1}])
+def test_correct_chime_rejects_non_string_label(client, mock_mongo, label):
+    _log_in(client, mock_mongo)
+
+    response = _correct(client, corrected_label=label)
+
+    assert response.status_code == 400
+    assert response.get_json()['error'] == 'Invalid label value'
+
+
 def test_correct_chime_rate_limit(client, mock_mongo):
     _log_in(client, mock_mongo)
     posts = _posts(mock_mongo)
