@@ -5,10 +5,96 @@ Time-aware proximity and comparison for EmotionTimeline objects.
 Purely structural - no ML, statistics, or interpretation.
 """
 
-from datetime import datetime, timedelta
-from typing import Tuple, Dict, Optional, List, Literal
+from datetime import datetime, timedelta, timezone
+from typing import Tuple, Dict, Optional, List, Literal, cast
 
 from .emotion_timeline import EmotionTimeline, EmotionEvent
+
+
+_UTC_OFFSET_BOUND = timedelta(days=1)
+
+
+def _validate_alignment(window: timedelta, anchor: str, anchor_time: Optional[datetime]) -> None:
+    if window <= timedelta(0):
+        raise ValueError("Window must be a positive timedelta")
+    if anchor == "explicit" and anchor_time is None:
+        raise ValueError("anchor_time required when anchor='explicit'")
+
+
+def _can_floor_window_index(timestamp: datetime, base: datetime) -> bool:
+    # Shared tzinfo uses wall-clock arithmetic. A fixed-offset grid also has
+    # uniform elapsed widths when compared with dates in another time zone.
+    return timestamp.tzinfo is base.tzinfo or isinstance(base.tzinfo, timezone)
+
+
+def _end_window_base(start: datetime, end: datetime, window: timedelta) -> datetime:
+    if _can_floor_window_index(start, end):
+        steps = max(0, -((start - end) // window))
+        return end - steps * window
+
+    steps = 0
+    start_offset = start.utcoffset()
+    if start_offset is not None and end.utcoffset() is not None:
+        # Skip boundaries that are later than start for every possible UTC offset.
+        wall_span = end.replace(tzinfo=None) - start.replace(tzinfo=None)
+        steps = max(0, (wall_span + start_offset - _UTC_OFFSET_BOUND) // window)
+    boundary = end - steps * window if steps else end
+    while boundary > start:
+        boundary -= window
+        steps += 1
+    return end - steps * window
+
+
+def _window_grid(
+    timestamps: List[datetime],
+    window: timedelta,
+    anchor: str,
+    anchor_time: Optional[datetime],
+) -> Tuple[datetime, range]:
+    start = min(timestamps)
+    end = max(timestamps)
+    if anchor == "start":
+        base = start
+    elif anchor == "end":
+        base = _end_window_base(start, end, window)
+    else:
+        base = cast(datetime, anchor_time)
+    first = min(0, (start - base) // window)
+    last = max(0, (end - base) // window)
+    return base, range(first, last + 1)
+
+
+def _occupied_window_count(
+    timeline: EmotionTimeline,
+    window: timedelta,
+    anchor: str,
+    anchor_time: Optional[datetime],
+) -> int:
+    timestamps = [event.timestamp for event in timeline.events]
+    base, indices = _window_grid(timestamps, window, anchor, anchor_time)
+    occupied = set()
+    for timestamp in timestamps:
+        if _can_floor_window_index(timestamp, base):
+            index = (timestamp - base) // window
+            if index in indices:
+                occupied.add(index)
+            continue
+
+        # Across zones a DST transition can make a wall-clock window wider,
+        # narrower, or overlap another window. Use the aligner's comparisons.
+        candidates = indices
+        offset = timestamp.utcoffset()
+        if offset is not None:
+            # A datetime UTC offset is strictly between minus and plus 24 hours.
+            utc_delta = timestamp.replace(tzinfo=None) - base.replace(tzinfo=None) - offset
+            first = (utc_delta - _UTC_OFFSET_BOUND) // window
+            last = (utc_delta + _UTC_OFFSET_BOUND) // window
+            candidates = range(max(first, indices.start), min(last + 1, indices.stop))
+        for index in candidates:
+            start = base + index * window
+            if start <= timestamp < start + window:
+                occupied.add(index)
+    return len(occupied)
 
 
 def align_timelines_by_window(
@@ -23,11 +109,7 @@ def align_timelines_by_window(
     With anchor="explicit", events before anchor_time fall in negative window
     indices.
     """
-    if window <= timedelta(0):
-        raise ValueError("Window must be a positive timedelta")
-    
-    if anchor == "explicit" and anchor_time is None:
-        raise ValueError("anchor_time required when anchor='explicit'")
+    _validate_alignment(window, anchor, anchor_time)
     
     if not timelines:
         return {}
@@ -44,34 +126,11 @@ def align_timelines_by_window(
     if not all_timestamps:
         return {}
     
-    global_start = min(all_timestamps)
-    global_end = max(all_timestamps)
-    
-    if anchor == "start":
-        anchor_dt = global_start
-    elif anchor == "end":
-        anchor_dt = global_end
-    else:
-        anchor_dt = anchor_time
-    
-    if anchor == "end":
-        num_windows_before = 0
-        temp = anchor_dt
-        while temp > global_start:
-            temp -= window
-            num_windows_before += 1
-        
-        window_start_base = anchor_dt - (num_windows_before * window)
-    else:
-        window_start_base = anchor_dt
-    
-    total_span = global_end - window_start_base
-    first_window = min(0, (global_start - window_start_base) // window)
-    last_window = max(0, total_span // window)
+    window_start_base, indices = _window_grid(all_timestamps, window, anchor, anchor_time)
     
     result: Dict[int, Tuple[Optional[EmotionEvent], ...]] = {}
     
-    for window_idx in range(first_window, last_window + 1):
+    for window_idx in indices:
         window_start = window_start_base + (window_idx * window)
         window_end = window_start + window
         
@@ -109,8 +168,9 @@ def temporal_distance(
         return 0.0
     
     if a.is_empty() or b.is_empty():
+        _validate_alignment(window, anchor, anchor_time)
         non_empty = a if not a.is_empty() else b
-        return float(len(non_empty.events))
+        return float(_occupied_window_count(non_empty, window, anchor, anchor_time))
     
     aligned = align_timelines_by_window(
         timelines=(a, b),
