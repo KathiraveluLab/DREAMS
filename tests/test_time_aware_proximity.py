@@ -388,6 +388,65 @@ class TestTemporalDistance:
         assert tuple(index for index, (event, _) in aligned.items() if event is not None) == occupied
         assert temporal_distance(timeline, empty_timeline, window, anchor, anchor_time) == float(len(occupied))
 
+    @pytest.mark.parametrize(
+        "anchor,occupied,grid",
+        [("start", (0, 5), range(6)), ("explicit", (-4,), range(-4, 1))],
+    )
+    def test_spring_forward_grid_includes_mixed_zone_extremes(
+        self, empty_timeline, new_york, anchor, occupied, grid
+    ):
+        midnight = datetime(2024, 3, 10, tzinfo=new_york)
+        if anchor == "start":
+            timestamps = midnight, datetime(2024, 3, 10, 9, tzinfo=timezone.utc)
+            anchor_time = None
+        else:
+            timestamps = (datetime(2024, 3, 10, 5, tzinfo=timezone.utc),)
+            anchor_time = midnight + timedelta(hours=4)
+        timeline = EmotionTimeline("spring", tuple(EmotionEvent(t, "neutral") for t in timestamps))
+        window = timedelta(hours=1)
+
+        for pair, column in (((timeline, empty_timeline), 0), ((empty_timeline, timeline), 1)):
+            aligned = align_timelines_by_window(pair, window, anchor, anchor_time)
+            assert tuple(aligned) == tuple(grid)
+            assert tuple(index for index, row in aligned.items() if row[column] is not None) == occupied
+            assert temporal_distance(*pair, window, anchor, anchor_time) == float(len(occupied))
+
+    @pytest.mark.parametrize("transition", ["spring-forward", "fall-back"])
+    def test_mixed_zone_fractional_transition_boundaries(self, empty_timeline, new_york, transition):
+        if transition == "spring-forward":
+            anchor_time = datetime(2024, 3, 10, 1, 59, 59, 800000, tzinfo=new_york)
+            boundary = datetime(2024, 3, 10, 7, tzinfo=timezone.utc)
+            last = datetime(2024, 3, 10, 3, 0, 0, 100000, tzinfo=new_york)
+            occupied = (0, 1, 2, 36002, 36003)
+        else:
+            anchor_time = datetime(2024, 11, 3, 1, 59, 59, 800000, tzinfo=new_york)
+            boundary = datetime(2024, 11, 3, 6, tzinfo=timezone.utc)
+            last = datetime(2024, 11, 3, 2, 0, 0, 100000, tzinfo=new_york)
+            occupied = (0, 1, 3)
+        timestamps = (
+            boundary - timedelta(microseconds=100001),
+            boundary - timedelta(milliseconds=100),
+            boundary,
+            last,
+        )
+        timeline = EmotionTimeline("transition", tuple(EmotionEvent(t, "neutral") for t in timestamps))
+        window = timedelta(milliseconds=100)
+
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, "explicit", anchor_time)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == occupied
+        assert temporal_distance(empty_timeline, timeline, window, "explicit", anchor_time) == float(len(occupied))
+
+    def test_end_anchor_preserves_second_fold(self, empty_timeline, new_york):
+        first = datetime(2024, 11, 3, 5, 40, tzinfo=timezone.utc)
+        last = datetime(2024, 11, 3, 1, 30, tzinfo=new_york, fold=1)
+        timeline = EmotionTimeline("fall", (EmotionEvent(first, "neutral"), EmotionEvent(last, "neutral")))
+        window = timedelta(minutes=30)
+
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, "end")
+        assert tuple(aligned) == (0, 1)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == (1,)
+        assert temporal_distance(timeline, empty_timeline, window, "end") == 1.0
+
     @pytest.mark.parametrize("mixed_zones", [False, True], ids=["same-zone", "mixed-zones"])
     def test_one_empty_across_fall_back(self, empty_timeline, new_york, mixed_zones):
         first = datetime(2024, 11, 3, 1, 30, tzinfo=new_york)
