@@ -12,7 +12,8 @@ Covers:
 """
 
 import pytest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dreams_app.core.graph.emotion_timeline import EmotionTimeline, EmotionEvent
 from dreams_app.core.graph.time_aware_proximity import (
@@ -69,6 +70,14 @@ def dense_timeline(base_time: datetime) -> EmotionTimeline:
         for i in range(6)
     )
     return EmotionTimeline(subject_id="dense", events=events)
+
+
+@pytest.fixture
+def new_york():
+    try:
+        return ZoneInfo("America/New_York")
+    except ZoneInfoNotFoundError:
+        pytest.skip("IANA time zone data is unavailable")
 
 
 # Tests for align_timelines_by_window
@@ -283,17 +292,176 @@ class TestTemporalDistance:
         )
         assert dist == 0.0
     
+    @pytest.mark.parametrize(
+        "minutes,width,anchor,anchor_minute,occupied",
+        [
+            pytest.param((10, 30, 50), 60, "start", None, (0,), id="same-window"),
+            pytest.param((10, 70, 130), 60, "start", None, (0, 1, 2), id="separate-boundaries"),
+            pytest.param((10, 30, 50), 30, "start", None, (0, 1), id="30-minute"),
+            pytest.param((10, 30, 50), 15, "start", None, (0, 1, 2), id="15-minute"),
+            pytest.param((10, 30, 50), 60, "end", None, (0, 1), id="end-anchor"),
+            pytest.param((10, 30, 50), 60, "explicit", 40, (-1, 0), id="straddling-anchor"),
+            pytest.param((10, 30, 50), 60, "explicit", 130, (-2,), id="before-anchor"),
+        ],
+    )
     def test_one_empty_one_non_empty(
-        self,
-        empty_timeline: EmotionTimeline,
-        single_event_timeline: EmotionTimeline
+        self, base_time, empty_timeline, minutes, width, anchor, anchor_minute, occupied
     ):
-        dist = temporal_distance(
-            empty_timeline,
-            single_event_timeline,
-            window=timedelta(hours=1)
+        timeline = EmotionTimeline("dense", tuple(
+            EmotionEvent(base_time + timedelta(minutes=minute), "neutral")
+            for minute in minutes
+        ))
+        window = timedelta(minutes=width)
+        anchor_time = (
+            base_time + timedelta(minutes=anchor_minute) if anchor_minute is not None else None
         )
-        assert dist > 0.0
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, anchor, anchor_time)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == occupied
+        forward = temporal_distance(timeline, empty_timeline, window, anchor, anchor_time)
+        reverse = temporal_distance(empty_timeline, timeline, window, anchor, anchor_time)
+        assert isinstance(forward, float)
+        assert forward == reverse == float(len(occupied))
+
+    @pytest.mark.parametrize("offset_hours", [0, 5], ids=["duplicate", "equivalent-offset"])
+    def test_one_empty_with_simultaneous_events(self, base_time, empty_timeline, offset_hours):
+        utc = base_time.replace(tzinfo=timezone.utc)
+        equivalent = utc.astimezone(timezone(timedelta(hours=offset_hours)))
+        timeline = EmotionTimeline("simultaneous", tuple(
+            EmotionEvent(timestamp, "neutral") for timestamp in (utc, equivalent, utc)
+        ))
+        assert temporal_distance(timeline, empty_timeline, timedelta(hours=1)) == 1.0
+
+    def test_one_empty_with_fractional_second_boundaries(self, base_time, empty_timeline):
+        timeline = EmotionTimeline("fractional", tuple(
+            EmotionEvent(base_time + timedelta(milliseconds=offset), "neutral")
+            for offset in (0, 200, 299, 300)
+        ))
+        window = timedelta(milliseconds=100)
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, "start")
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == (0, 2, 3)
+        assert temporal_distance(timeline, empty_timeline, window) == 3.0
+
+    @pytest.mark.parametrize(
+        "window,anchor,message",
+        [
+            pytest.param(timedelta(0), "start", "positive timedelta", id="zero-window"),
+            pytest.param(timedelta(hours=-1), "start", "positive timedelta", id="negative-window"),
+            pytest.param(timedelta(hours=1), "explicit", "anchor_time required", id="missing-anchor"),
+        ],
+    )
+    def test_mixed_empty_validation(
+        self, empty_timeline, single_event_timeline, window, anchor, message
+    ):
+        with pytest.raises(ValueError, match=message):
+            temporal_distance(empty_timeline, single_event_timeline, window, anchor)
+
+    @pytest.mark.parametrize("anchor", ["start", "end", "explicit"])
+    def test_one_empty_with_sparse_large_span(self, base_time, empty_timeline, anchor, monkeypatch):
+        def reject_dense_alignment(*args, **kwargs):
+            pytest.fail("Mixed-empty distance materialized the alignment")
+
+        monkeypatch.setattr(
+            "dreams_app.core.graph.time_aware_proximity.align_timelines_by_window",
+            reject_dense_alignment,
+        )
+        timeline = EmotionTimeline("sparse", tuple(
+            EmotionEvent(base_time + offset, "neutral")
+            for offset in (timedelta(0), timedelta(milliseconds=500), timedelta(days=7))
+        ))
+        anchor_time = base_time + timedelta(days=8) if anchor == "explicit" else None
+        assert temporal_distance(timeline, empty_timeline, timedelta(seconds=1), anchor, anchor_time) == 2.0
+
+    @pytest.mark.parametrize(
+        "anchor,occupied",
+        [("start", (0, 1, 5)), ("end", (0, 1, 3, 8)), ("explicit", (3, 4, 6, 11))],
+    )
+    def test_one_empty_across_spring_forward(self, empty_timeline, new_york, anchor, occupied):
+        timestamps = (
+            datetime(2024, 3, 10, 6, 45, tzinfo=timezone.utc),
+            datetime(2024, 3, 10, 7, 15, tzinfo=timezone.utc),
+            datetime(2024, 3, 10, 5, 30, tzinfo=new_york),
+        )
+        timeline = EmotionTimeline("spring", tuple(EmotionEvent(t, "neutral") for t in timestamps))
+        window = timedelta(minutes=30)
+        anchor_time = datetime(2024, 3, 10, tzinfo=new_york)
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, anchor, anchor_time)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == occupied
+        assert temporal_distance(timeline, empty_timeline, window, anchor, anchor_time) == float(len(occupied))
+
+    @pytest.mark.parametrize(
+        "anchor,occupied,grid",
+        [("start", (0, 5), range(6)), ("explicit", (-4,), range(-4, 1))],
+    )
+    def test_spring_forward_grid_includes_mixed_zone_extremes(
+        self, empty_timeline, new_york, anchor, occupied, grid
+    ):
+        midnight = datetime(2024, 3, 10, tzinfo=new_york)
+        if anchor == "start":
+            timestamps = midnight, datetime(2024, 3, 10, 9, tzinfo=timezone.utc)
+            anchor_time = None
+        else:
+            timestamps = (datetime(2024, 3, 10, 5, tzinfo=timezone.utc),)
+            anchor_time = midnight + timedelta(hours=4)
+        timeline = EmotionTimeline("spring", tuple(EmotionEvent(t, "neutral") for t in timestamps))
+        window = timedelta(hours=1)
+
+        for pair, column in (((timeline, empty_timeline), 0), ((empty_timeline, timeline), 1)):
+            aligned = align_timelines_by_window(pair, window, anchor, anchor_time)
+            assert tuple(aligned) == tuple(grid)
+            assert tuple(index for index, row in aligned.items() if row[column] is not None) == occupied
+            assert temporal_distance(*pair, window, anchor, anchor_time) == float(len(occupied))
+
+    @pytest.mark.parametrize("transition", ["spring-forward", "fall-back"])
+    def test_mixed_zone_fractional_transition_boundaries(self, empty_timeline, new_york, transition):
+        if transition == "spring-forward":
+            anchor_time = datetime(2024, 3, 10, 1, 59, 59, 800000, tzinfo=new_york)
+            boundary = datetime(2024, 3, 10, 7, tzinfo=timezone.utc)
+            last = datetime(2024, 3, 10, 3, 0, 0, 100000, tzinfo=new_york)
+            occupied = (0, 1, 2, 36002, 36003)
+        else:
+            anchor_time = datetime(2024, 11, 3, 1, 59, 59, 800000, tzinfo=new_york)
+            boundary = datetime(2024, 11, 3, 6, tzinfo=timezone.utc)
+            last = datetime(2024, 11, 3, 2, 0, 0, 100000, tzinfo=new_york)
+            occupied = (0, 1, 3)
+        timestamps = (
+            boundary - timedelta(microseconds=100001),
+            boundary - timedelta(milliseconds=100),
+            boundary,
+            last,
+        )
+        timeline = EmotionTimeline("transition", tuple(EmotionEvent(t, "neutral") for t in timestamps))
+        window = timedelta(milliseconds=100)
+
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, "explicit", anchor_time)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == occupied
+        assert temporal_distance(empty_timeline, timeline, window, "explicit", anchor_time) == float(len(occupied))
+
+    def test_end_anchor_preserves_second_fold(self, empty_timeline, new_york):
+        first = datetime(2024, 11, 3, 5, 40, tzinfo=timezone.utc)
+        last = datetime(2024, 11, 3, 1, 30, tzinfo=new_york, fold=1)
+        timeline = EmotionTimeline("fall", (EmotionEvent(first, "neutral"), EmotionEvent(last, "neutral")))
+        window = timedelta(minutes=30)
+
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, "end")
+        assert tuple(aligned) == (0, 1)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == (1,)
+        assert temporal_distance(timeline, empty_timeline, window, "end") == 1.0
+
+    @pytest.mark.parametrize("mixed_zones", [False, True], ids=["same-zone", "mixed-zones"])
+    def test_one_empty_across_fall_back(self, empty_timeline, new_york, mixed_zones):
+        first = datetime(2024, 11, 3, 1, 30, tzinfo=new_york)
+        second = first.replace(fold=1)
+        if mixed_zones:
+            first = first.astimezone(timezone.utc)
+            second = second.astimezone(timezone.utc)
+        timeline = EmotionTimeline("fall", tuple(EmotionEvent(t, "neutral") for t in (
+            first, second, datetime(2024, 11, 3, 3, tzinfo=new_york)
+        )))
+        window = timedelta(minutes=30)
+        anchor_time = datetime(2024, 11, 3, tzinfo=new_york)
+        aligned = align_timelines_by_window((timeline, empty_timeline), window, "explicit", anchor_time)
+        assert tuple(index for index, (event, _) in aligned.items() if event is not None) == (3, 6)
+        assert temporal_distance(timeline, empty_timeline, window, "explicit", anchor_time) == 2.0
     
     def test_identical_timelines(
         self,
@@ -476,17 +644,14 @@ class TestProximityMatrix:
     def test_mixed_empty_and_non_empty(
         self,
         empty_timeline: EmotionTimeline,
-        single_event_timeline: EmotionTimeline
+        dense_timeline: EmotionTimeline,
+        single_event_timeline: EmotionTimeline,
     ):
         result = proximity_matrix(
-            timelines=(empty_timeline, single_event_timeline),
-            window=timedelta(hours=1)
+            timelines=(dense_timeline, empty_timeline, single_event_timeline),
+            window=timedelta(hours=1),
         )
-        
-        assert result[0][0] == 0.0
-        assert result[1][1] == 0.0
-        assert result[0][1] > 0.0
-        assert result[0][1] == result[1][0]
+        assert result == [[0.0, 3.0, 2.0], [3.0, 0.0, 1.0], [2.0, 1.0, 0.0]]
 
 
 # Edge case tests
