@@ -161,12 +161,7 @@ def segment_timeline_into_windows(
     for event in timeline.events:
         # Compute window index for this event
         time_offset = event.timestamp - anchor_time
-        offset_seconds = time_offset.total_seconds()
-        window_seconds = window_duration.total_seconds()
-        
-        # Handle events before anchor time (negative indices)
-        # Floor division ensures correct window assignment for negative offsets
-        window_index = int(offset_seconds // window_seconds)
+        window_index = time_offset // window_duration
         
         if window_index not in windows:
             windows[window_index] = []
