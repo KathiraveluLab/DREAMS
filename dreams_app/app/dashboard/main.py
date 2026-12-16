@@ -117,7 +117,7 @@ def profile(target):
                 label="Overall Emotional Journey", color="#90caf9", marker="o", alpha=0.5)
 
         ax.plot(df["timestamp"], df["rolling_avg"],
-                label="5-Day Emotional Smoothing", color="#ffcc80", linestyle="--", marker="x")
+                label="Average of the Last 5 Posts", color="#ffcc80", linestyle="--", marker="x")
 
         ax.plot(df["timestamp"], df["ema_score"],
                 label="Recent Emotional Trend", color="#a5d6a7", linestyle="-", marker="s")
