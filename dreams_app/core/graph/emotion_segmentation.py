@@ -131,20 +131,16 @@ def segment_timeline_fixed_windows(
     last_timestamp = timeline.end_time()
     
     # Calculate window indices for first and last events
-    first_offset = (first_timestamp - anchor_time).total_seconds()
-    last_offset = (last_timestamp - anchor_time).total_seconds()
-    window_seconds = window_duration.total_seconds()
-    
-    first_window_idx = int(first_offset // window_seconds)
-    last_window_idx = int(last_offset // window_seconds)
+    first_window_idx = (first_timestamp - anchor_time) // window_duration
+    last_window_idx = (last_timestamp - anchor_time) // window_duration
     
     # Generate all windows in range (including empty ones)
     segments: List[Tuple[TimeWindow, EmotionTimeline]] = []
     
     for window_idx in range(first_window_idx, last_window_idx + 1):
         # Define window boundaries
-        window_start = anchor_time + timedelta(seconds=window_idx * window_seconds)
-        window_end = anchor_time + timedelta(seconds=(window_idx + 1) * window_seconds)
+        window_start = anchor_time + window_idx * window_duration
+        window_end = anchor_time + (window_idx + 1) * window_duration
         
         window = TimeWindow(
             start_time=window_start,
