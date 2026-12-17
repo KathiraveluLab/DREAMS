@@ -120,7 +120,9 @@ def cultural_similarity(tags1: List[str], tags2: List[str]) -> float:
 def composite_proximity(
     place1: Dict,
     place2: Dict,
-    weights: Dict[str, float] = None
+    weights: Dict[str, float] = None,
+    *,
+    graded: bool = False,
 ) -> float:
     """Calculate composite proximity using weighted sum of all dimensions.
     
@@ -135,6 +137,10 @@ def composite_proximity(
         weights: Optional weight dict with keys: 'geo', 'cat', 'ling', 'cult'
                  Defaults to α=0.3, β=0.4, γ=0.15, δ=0.15 from TEST_PLAN
                  Missing keys will use default values.
+        graded: If True, score place types and languages with the graded
+                hierarchies in :mod:`place_taxonomy` (e.g. church vs mosque
+                0.5, Portuguese vs Spanish 0.67) instead of the exact/pairwise
+                lookups. Defaults to False, which keeps the original behaviour.
                  
     Returns:
         Composite proximity score between 0.0 and 1.0
@@ -166,11 +172,17 @@ def composite_proximity(
     if geo_values:
         scores['geo'] = sum(geo_values) / len(geo_values)
 
+    if graded:
+        from .place_taxonomy import language_family_similarity, taxonomic_place_proximity
+        place_score, language_score = taxonomic_place_proximity, language_family_similarity
+    else:
+        place_score, language_score = categorical_proximity, linguistic_similarity
+
     if place1.get('type') and place2.get('type'):
-        scores['cat'] = categorical_proximity(place1['type'], place2['type'])
+        scores['cat'] = place_score(place1['type'], place2['type'])
 
     if place1.get('language') and place2.get('language'):
-        scores['ling'] = linguistic_similarity(place1['language'], place2['language'])
+        scores['ling'] = language_score(place1['language'], place2['language'])
 
     if place1.get('cultural_tags') and place2.get('cultural_tags'):
         scores['cult'] = cultural_similarity(place1['cultural_tags'], place2['cultural_tags'])
