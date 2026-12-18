@@ -83,7 +83,7 @@ BOB_SMITH_DATA = {}
 BOB_SMITH_IMAGES = []
 BOB_SMITH_CAPTIONS = {}  # image_path -> description
 try:
-    with open(BOB_SMITH_JSON_PATH, encoding="UTF-8") as f:
+    with open(BOB_SMITH_JSON_PATH, encoding="utf-8") as f:
         BOB_SMITH_DATA = json.load(f)
     for photo in BOB_SMITH_DATA.get("photos", []):
         img_path = f"/static/sample-data/bob-smith/{photo['filename']}"
