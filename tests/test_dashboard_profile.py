@@ -67,7 +67,9 @@ def test_profile_counts_posts_without_sentiment_as_neutral(client, mock_mongo, m
         _post(2),  # stored before sentiment analysis ran
         _post(3, sentiment=None),
         _post(4, sentiment={}),
+        _post(5),  # the latest post, which the page shows in full
     ])
 
     assert response.status_code == 200
+    assert 'Sentiment: neutral' in response.get_data(as_text=True)
 
