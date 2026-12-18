@@ -90,8 +90,11 @@ def profile(target):
         return "No posts found.", 404
 
     for post in user_posts:
-        post['sentiment_label'] = post['sentiment']['label']
-        post['sentiment_score'] = post['sentiment']['score']
+        # Posts can lack a sentiment (e.g. stored before analysis ran); count them as
+        # neutral, as the narrative pipeline does, rather than failing the whole page.
+        sentiment = post.get('sentiment') or {}
+        post['sentiment_label'] = sentiment.get('label', 'neutral')
+        post['sentiment_score'] = sentiment.get('score')
 
     df = pd.DataFrame(user_posts)
     df['timestamp'] = pd.to_datetime(df['timestamp'])
