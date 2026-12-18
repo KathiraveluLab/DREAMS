@@ -271,7 +271,7 @@
             <div class="list-group-item bg-dark text-white border-secondary mb-3 rounded p-4">
                 <div class="d-flex w-100 justify-content-between">
                     <h5 class="mb-1 text-info">{{ latest_post.timestamp.strftime('%Y-%m-%d %H:%M') }}</h5>
-                    <small class="text-muted">Sentiment: {{ latest_post.sentiment.label }}</small>
+                    <small class="text-muted">Sentiment: {{ latest_post.sentiment_label }}</small>
                 </div>
                 <p class="mb-2 mt-3 fst-italic display-6" style="font-size: 1.25em;">"{{ latest_post.caption }}"</p>
                 
