@@ -76,7 +76,7 @@ class SentimentAnalyzer:
             
         sent_tok, sent_conf, sent_mod = self.get_sentiment_models(sentiment_model_name)
         processed_text = preprocess(text)
-        encoded_input = sent_tok(processed_text, return_tensors="pt")
+        encoded_input = sent_tok(processed_text, return_tensors="pt", truncation=True, max_length=512)
         with torch.no_grad():
             output = sent_mod(**encoded_input)
 
@@ -118,7 +118,7 @@ class SentimentAnalyzer:
             return {"label": "Uncategorized", "score": 0.0}
 
         try:
-            results = classifier(text)
+            results = classifier(text, truncation=True)
             top = pick_top_chime_result(results)
             # Keep the whole distribution so place-level CHIME profiles can be built later.
             scores = chime_score_map(results)
