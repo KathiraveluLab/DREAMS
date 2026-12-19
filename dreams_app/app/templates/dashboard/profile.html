@@ -278,7 +278,7 @@
                 <div class="mt-4 p-3 border rounded border-secondary bg-secondary bg-opacity-10">
                     <div class="d-flex align-items-center mb-3">
                         <span class="text-light me-2">AI Classification:</span>
-                        {% set chime_label = latest_post.get('chime_analysis', {}).get('label', 'None') %}
+                        {% set chime_label = (latest_post.get('chime_analysis') or {}).get('label') or 'None' %}
                         {% set current_label = latest_post.corrected_label if latest_post.corrected_label else chime_label %}
                         <span class="badge bg-info text-dark fs-5">
                             {{ current_label }}
