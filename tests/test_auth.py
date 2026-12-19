@@ -172,3 +172,45 @@ def test_logout_requires_login(client):
     assert response.status_code == 302
     # login_required redirects with ?next=..., a plain logout redirect would not.
     assert '/auth/login?next=' in response.headers['Location']
+
+
+def test_invalid_session_user_id_does_not_crash(client, mock_mongo):
+    with client.session_transaction() as session:
+        session['_user_id'] = 'not-a-valid-objectid'
+
+    response = client.get('/dashboard/')
+
+    assert response.status_code == 302
+    assert '/auth/login?next=' in response.headers['Location']
+    mock_mongo.users.find_one.assert_not_called()
+
+
+def test_empty_session_user_id_does_not_query_db(client, mock_mongo):
+    with client.session_transaction() as session:
+        session['_user_id'] = ''
+
+    response = client.get('/dashboard/')
+
+    assert response.status_code == 302
+    assert '/auth/login?next=' in response.headers['Location']
+    mock_mongo.users.find_one.assert_not_called()
+
+
+def test_valid_session_object_id_loads_user(client, mock_mongo):
+    from bson.objectid import ObjectId
+
+    user_oid = '5f0000000000000000000001'
+    mock_mongo.users.find_one.return_value = {
+        '_id': user_oid,
+        'username': 'alice',
+        'email': 'alice@example.com',
+        'password_hash': 'unused',
+    }
+    mock_mongo.__getitem__.return_value.distinct.return_value = []
+    with client.session_transaction() as session:
+        session['_user_id'] = user_oid
+
+    response = client.get('/dashboard/')
+
+    assert response.status_code == 200
+    mock_mongo.users.find_one.assert_called_once_with({'_id': ObjectId(user_oid)})
