@@ -150,7 +150,8 @@ def segment_timeline_fixed_windows(
         List of (TimeWindow, EmotionTimeline) tuples ordered by window index.
 
     Raises:
-        TypeError: If arguments have wrong types or awareness is mixed
+        TypeError: If arguments have wrong types or awareness is mixed, including
+                   a naive anchor that generates aware boundaries
         ValueError: If window_duration <= 0 or empty timeline without anchor_time
         OverflowError: If UTC conversion or a boundary exceeds datetime's range
     """
@@ -190,9 +191,16 @@ def segment_timeline_fixed_windows(
     segments: List[Tuple[TimeWindow, EmotionTimeline]] = []
     for window_idx in range(min(buckets), max(buckets) + 1):
         window_start = anchor + window_idx * window_duration
+        window_end = window_start + window_duration
+        # A custom tzinfo may return a known offset at a generated boundary.
+        if not anchor_is_aware and (
+            window_start.utcoffset() is not None
+            or window_end.utcoffset() is not None
+        ):
+            raise TypeError("Naive window boundaries must remain naive")
         window = TimeWindow(
             start_time=window_start,
-            end_time=window_start + window_duration,
+            end_time=window_end,
             index=window_idx,
         )
         segment_timeline = EmotionTimeline(

@@ -422,3 +422,94 @@ def test_seeded_stepped_reference_across_timezones(ny):
                 assert [_identities(part.events) for _, part in segments] == [
                     _identities(part.events) for _, part in rerun
                 ]
+
+
+class _PartiallyAwareOffset(tzinfo):
+    """Return a known offset only on the second day of the month."""
+
+    def utcoffset(self, stamp):
+        return HOUR if stamp is not None and stamp.day == 2 else None
+
+
+@pytest.mark.parametrize(
+    "anchor_iso, stamp_iso, index, awareness",
+    [
+        pytest.param(
+            "2024-01-01T23:30", "2024-01-01T23:45", 0, (False, True), id="end-aware"
+        ),
+        pytest.param(
+            "2024-01-01T23:30", "2024-01-03T00:15", 24, (True, False), id="start-aware"
+        ),
+        pytest.param(
+            "2024-01-01T23:30", "2024-01-02T01:45", 2, (True, True), id="both-aware"
+        ),
+        pytest.param(
+            "2024-01-03T00:30", "2024-01-03T00:15", -1, (True, False), id="neg-start"
+        ),
+        pytest.param(
+            "2024-01-03T00:30", "2024-01-02T22:45", -2, (True, True), id="neg-both"
+        ),
+        pytest.param(
+            "2024-01-03T00:30", "2024-01-01T23:45", -25, (False, True), id="neg-end"
+        ),
+    ],
+)
+def test_naive_anchor_rejects_aware_generated_boundaries(
+    anchor_iso, stamp_iso, index, awareness
+):
+    anchor = datetime.fromisoformat(anchor_iso).replace(tzinfo=_PartiallyAwareOffset())
+    stamp = datetime.fromisoformat(stamp_iso)
+    assert anchor.utcoffset() is None and stamp.utcoffset() is None
+    start = anchor + index * HOUR
+    end = start + HOUR
+    assert start.replace(tzinfo=None) <= stamp < end.replace(tzinfo=None)
+    assert (start.utcoffset() is not None, end.utcoffset() is not None) == awareness
+    timeline = EmotionTimeline("partial-offset", _events(stamp))
+
+    with pytest.raises(TypeError, match="Naive window boundaries must remain naive"):
+        segment_timeline_fixed_windows(timeline, HOUR, anchor)
+
+
+def test_default_naive_anchor_rejects_aware_end_boundary():
+    anchor = datetime(2024, 1, 1, 23, 30, tzinfo=_PartiallyAwareOffset())
+    stamp = datetime(2024, 1, 1, 23, 45)
+    timeline = EmotionTimeline("default-partial-offset", _events(anchor, stamp))
+    assert anchor.utcoffset() is None
+    assert (anchor + HOUR).utcoffset() == HOUR
+
+    with pytest.raises(TypeError, match="Naive window boundaries must remain naive"):
+        segment_timeline_fixed_windows(timeline, HOUR)
+
+
+def test_naive_anchor_rejects_aware_boundaries_in_empty_windows():
+    anchor = datetime(2024, 1, 1, 22, tzinfo=_PartiallyAwareOffset())
+    last = datetime(2024, 1, 3, 1)
+    timeline = EmotionTimeline("empty-partial-offset", _events(anchor, last))
+    # Both occupied windows are naive; an intervening empty window is not.
+    assert anchor.utcoffset() is None
+    assert (anchor + HOUR).utcoffset() is None
+    assert (anchor + 2 * HOUR).utcoffset() == HOUR
+    assert last.replace(tzinfo=anchor.tzinfo).utcoffset() is None
+    assert (last + HOUR).replace(tzinfo=anchor.tzinfo).utcoffset() is None
+
+    with pytest.raises(TypeError, match="Naive window boundaries must remain naive"):
+        segment_timeline_fixed_windows(timeline, HOUR, anchor)
+
+
+@pytest.mark.parametrize("zone_factory", [_NaiveOffset, _PartiallyAwareOffset])
+@pytest.mark.parametrize("default_anchor", [False, True])
+def test_custom_naive_offset_preserves_valid_windows(zone_factory, default_anchor):
+    anchor = datetime(2024, 1, 1, 10, tzinfo=zone_factory())
+    timeline = EmotionTimeline(
+        "valid-naive-offset", _events(anchor, datetime(2024, 1, 1, 12, 15))
+    )
+    segments = segment_timeline_fixed_windows(
+        timeline, HOUR, None if default_anchor else anchor
+    )
+
+    _assert_grid(timeline, HOUR, anchor, segments)
+    assert [len(part.events) for _, part in segments] == [1, 0, 1]
+    assert all(
+        window.start_time.utcoffset() is None and window.end_time.utcoffset() is None
+        for window, _ in segments
+    )
