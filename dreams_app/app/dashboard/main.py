@@ -96,6 +96,15 @@ def profile(target):
         post['sentiment_label'] = sentiment.get('label', 'neutral')
         post['sentiment_score'] = sentiment.get('score')
 
+        ts = post['timestamp']
+        if not isinstance(ts, datetime.datetime):
+            ts = datetime.datetime.fromisoformat(str(ts))
+        if ts.tzinfo is not None:
+            ts = ts.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        post['timestamp'] = ts
+
+    user_posts.sort(key=lambda post: post['timestamp'])
+
     df = pd.DataFrame(user_posts)
     df['timestamp'] = pd.to_datetime(df['timestamp'])
 

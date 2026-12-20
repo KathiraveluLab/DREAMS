@@ -73,3 +73,45 @@ def test_profile_counts_posts_without_sentiment_as_neutral(client, mock_mongo, m
     assert response.status_code == 200
     assert 'Sentiment: neutral' in response.get_data(as_text=True)
 
+
+def test_profile_handles_mixed_naive_and_aware_timestamps(
+    client, mock_mongo, monkeypatch
+):
+    from datetime import datetime, timedelta, timezone
+
+    posts_data = [
+        {
+            'user_id': 'alice',
+            'timestamp': datetime(2026, 1, 1, 10, 0),
+            'sentiment': {'label': 'positive', 'score': 0.9},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': datetime(2026, 1, 2, 10, 0, tzinfo=timezone.utc),
+            'sentiment': {'label': 'neutral', 'score': 0.7},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': datetime(
+                2026, 1, 3, 15, 30, tzinfo=timezone(timedelta(hours=5, minutes=30))
+            ),
+            'sentiment': {'label': 'negative', 'score': 0.8},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': '2026-01-04T10:00:00+00:00',
+            'sentiment': {'label': 'positive', 'score': 0.85},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': '2026-01-05T10:00:00.123456',
+            'sentiment': {'label': 'positive', 'score': 0.92},
+        },
+    ]
+
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, posts_data)
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert 'Sentiment: positive' in html
+    assert '2026-01-05 10:00' in html
