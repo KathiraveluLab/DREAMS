@@ -44,3 +44,32 @@ def test_dashboard_index_lists_only_the_current_participant(client, mock_mongo):
     assert '/dashboard/user/alice/narrative' in html
     assert '/dashboard/user/bob/narrative' not in html
     posts.distinct.assert_called_once_with('user_id', {'user_id': 'alice'})
+
+
+def _profile_with_posts(client, mock_mongo, monkeypatch, posts_data):
+    monkeypatch.setattr('dreams_app.app.dashboard.main.generate', None)
+    monkeypatch.setattr('dreams_app.app.dashboard.main.generate_wordcloud_b64', lambda *args: '')
+    _log_in(client, mock_mongo, participant_id='alice')
+    collection = mock_mongo.__getitem__.return_value
+    collection.find.return_value.sort.return_value = posts_data
+    collection.find_one.return_value = None
+    return client.get('/dashboard/user/alice')
+
+
+def _post(day, **fields):
+    from datetime import datetime
+    return {'user_id': 'alice', 'timestamp': datetime(2026, 1, day), **fields}
+
+
+def test_profile_counts_posts_without_sentiment_as_neutral(client, mock_mongo, monkeypatch):
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
+        _post(1, sentiment={'label': 'positive', 'score': 0.9}),
+        _post(2),  # stored before sentiment analysis ran
+        _post(3, sentiment=None),
+        _post(4, sentiment={}),
+        _post(5),  # the latest post, which the page shows in full
+    ])
+
+    assert response.status_code == 200
+    assert 'Sentiment: neutral' in response.get_data(as_text=True)
+
