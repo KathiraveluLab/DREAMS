@@ -73,3 +73,65 @@ def test_profile_counts_posts_without_sentiment_as_neutral(client, mock_mongo, m
     assert response.status_code == 200
     assert 'Sentiment: neutral' in response.get_data(as_text=True)
 
+
+def test_profile_handles_mixed_naive_and_aware_timestamps(
+    client, mock_mongo, monkeypatch
+):
+    from datetime import datetime, timedelta, timezone
+    import dreams_app.app.dashboard.main as dashboard_main
+
+    # Out of chronological order, with a +05:30 offset (10:00 UTC) whose wall
+    # clock is ahead of the 11:00 UTC post, so UTC normalization flips their order.
+    posts_data = [
+        {
+            'user_id': 'alice',
+            'timestamp': datetime(
+                2026, 1, 3, 15, 30, tzinfo=timezone(timedelta(hours=5, minutes=30))
+            ),
+            'sentiment': {'label': 'positive', 'score': 0.9},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': '2026-01-03T11:00:00+00:00',
+            'sentiment': {'label': 'negative', 'score': 0.8},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': datetime(2026, 1, 2, 10, 0, tzinfo=timezone.utc),
+            'sentiment': {'label': 'neutral', 'score': 0.7},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': '2026-01-01T10:00:00.123456',
+            'sentiment': {'label': 'positive', 'score': 0.85},
+        },
+        {
+            'user_id': 'alice',
+            'timestamp': datetime(2026, 1, 1, 9, 0),
+            'sentiment': {'label': 'positive', 'score': 0.92},
+        },
+    ]
+
+    captured = {}
+    original_dataframe = dashboard_main.pd.DataFrame
+
+    def capture_dataframe(data, *args, **kwargs):
+        df = original_dataframe(data, *args, **kwargs)
+        captured['timestamps'] = list(df['timestamp'])
+        return df
+
+    monkeypatch.setattr(dashboard_main.pd, 'DataFrame', capture_dataframe)
+
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, posts_data)
+
+    assert response.status_code == 200
+    assert captured['timestamps'] == [
+        datetime(2026, 1, 1, 9, 0),
+        datetime(2026, 1, 1, 10, 0, 0, 123456),
+        datetime(2026, 1, 2, 10, 0),
+        datetime(2026, 1, 3, 10, 0),
+        datetime(2026, 1, 3, 11, 0),
+    ]
+    html = response.get_data(as_text=True)
+    assert 'Sentiment: negative' in html
+    assert '2026-01-03 11:00' in html
