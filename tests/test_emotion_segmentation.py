@@ -171,3 +171,41 @@ def test_matches_half_open_containment_reference(tz, width_us):
         for window, segment in segments
     ] == expected
     _assert_preserves_events(timeline, segments)
+
+
+def test_spring_forward_dst_preserves_event_for_utc_and_local_zone():
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    anchor = datetime(2024, 3, 10, tzinfo=ny)
+    instant = datetime(2024, 3, 10, 7, 30, tzinfo=timezone.utc)
+
+    for stamp in (instant, instant.astimezone(ny)):
+        timeline = EmotionTimeline("synthetic", (EmotionEvent(stamp, "positive"),))
+        segments = segment_timeline_fixed_windows(timeline, timedelta(hours=1), anchor)
+
+        assert [(window.index, len(segment.events)) for window, segment in segments] == [
+            (2, 1)
+        ]
+        _assert_preserves_events(timeline, segments)
+
+
+def test_fall_back_dst_separates_repeated_local_hours():
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    anchor = datetime(2024, 11, 3, tzinfo=ny)
+    first = datetime(2024, 11, 3, 1, 30, fold=0, tzinfo=ny)
+    second = datetime(2024, 11, 3, 1, 30, fold=1, tzinfo=ny)
+    timeline = EmotionTimeline(
+        "synthetic",
+        (EmotionEvent(first, "positive"), EmotionEvent(second, "negative")),
+    )
+
+    segments = segment_timeline_fixed_windows(timeline, timedelta(hours=1), anchor)
+
+    assert [(window.index, len(segment.events)) for window, segment in segments] == [
+        (1, 1),
+        (2, 1),
+    ]
+    _assert_preserves_events(timeline, segments)

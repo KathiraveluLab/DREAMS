@@ -28,7 +28,7 @@ Design Principles:
 Dependencies: EmotionTimeline and EmotionEvent from emotion_timeline.py
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Tuple, Optional
 from dataclasses import dataclass
 from .emotion_timeline import EmotionTimeline, EmotionEvent
@@ -129,6 +129,15 @@ def segment_timeline_fixed_windows(
     # Compute window range
     first_timestamp = timeline.start_time()
     last_timestamp = timeline.end_time()
+
+    # Use UTC for timezone-aware timestamps so fixed windows measure elapsed
+    # duration rather than local wall-clock time across DST transitions.
+    if anchor_time.tzinfo is not None:
+        anchor_time = anchor_time.astimezone(timezone.utc)
+    if first_timestamp.tzinfo is not None:
+        first_timestamp = first_timestamp.astimezone(timezone.utc)
+    if last_timestamp.tzinfo is not None:
+        last_timestamp = last_timestamp.astimezone(timezone.utc)
     
     # Calculate window indices for first and last events
     first_window_idx = (first_timestamp - anchor_time) // window_duration
