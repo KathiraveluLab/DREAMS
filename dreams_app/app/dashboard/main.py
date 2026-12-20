@@ -115,7 +115,6 @@ def profile(target):
     }
     df['score'] = df['sentiment_label'].map(sentiment_map)
 
-    df = df.sort_values("timestamp")
     df["cumulative_score"] = df["score"].cumsum()
     df["rolling_avg"] = df["score"].rolling(window=5, min_periods=1).mean()
     df["ema_score"] = df["score"].ewm(span=5, adjust=False).mean()
