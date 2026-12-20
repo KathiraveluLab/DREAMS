@@ -28,8 +28,10 @@ Design Principles:
 Dependencies: EmotionTimeline and EmotionEvent from emotion_timeline.py
 """
 
-from datetime import datetime, timedelta
-from typing import List, Dict, Tuple, Optional
+from datetime import datetime, timedelta, timezone
+from heapq import heappop, heappush
+from itertools import pairwise
+from typing import List, Dict, Tuple, Optional, Sequence
 from dataclasses import dataclass
 from .emotion_timeline import EmotionTimeline, EmotionEvent
 
@@ -86,79 +88,130 @@ class TimeWindow:
         return f"TimeWindow({idx_str}{self.start_time.isoformat()} to {self.end_time.isoformat()})"
 
 
+def _events_in_timeline_order(
+    events: Sequence[EmotionEvent],
+) -> Tuple[EmotionEvent, ...]:
+    if all(not left.timestamp > right.timestamp for left, right in pairwise(events)):
+        return tuple(events)
+
+    # An aware subsequence can fail the constructor's adjacent comparisons.
+    # Same-tzinfo comparisons use wall time, so UTC sort alone is insufficient.
+    by_timezone: Dict[int, List[Tuple[int, EmotionEvent]]] = {}
+    for position, event in enumerate(events):
+        by_timezone.setdefault(id(event.timestamp.tzinfo), []).append((position, event))
+
+    heads = []
+
+    def push_head(group):
+        head = next(group, None)
+        if head is not None:
+            position, event = head
+            heappush(
+                heads,
+                (event.timestamp.astimezone(timezone.utc), position, event, group),
+            )
+
+    for group in by_timezone.values():
+        group.sort(key=lambda item: item[1].timestamp)
+        push_head(iter(group))
+
+    # An offset change can move a group's next UTC head backward. If it
+    # does, it is still the minimum, and adjacency within that group uses
+    # wall time. Any head chosen from another group was already in the heap
+    # at the previous selection, so its UTC time cannot be earlier.
+    ordered = []
+    while heads:
+        _, _, event, group = heappop(heads)
+        ordered.append(event)
+        push_head(group)
+    return tuple(ordered)
+
+
 def segment_timeline_fixed_windows(
     timeline: EmotionTimeline,
     window_duration: timedelta,
-    anchor_time: Optional[datetime] = None
+    anchor_time: Optional[datetime] = None,
 ) -> List[Tuple[TimeWindow, EmotionTimeline]]:
     """
     Segment timeline into fixed-duration windows.
-    
+
     Returns new EmotionTimeline objects for each window. Preserves all events.
     Empty windows included. Window boundaries: [start, end).
-    
+
+    Aware timestamps use elapsed time from the anchor and UTC boundaries.
+    Naive timestamps use naive datetime arithmetic. Event objects are retained
+    in input order within each window when that order satisfies EmotionTimeline.
+    Aware subsequences that violate its ordering use a deterministic native
+    datetime order, which can differ from absolute chronology across a fold.
+
     Args:
         timeline: EmotionTimeline to segment
         window_duration: Duration of each window (must be positive)
         anchor_time: Reference time for alignment (defaults to timeline start)
-    
+
     Returns:
         List of (TimeWindow, EmotionTimeline) tuples ordered by window index.
-    
+
     Raises:
-        TypeError: If arguments have wrong types
+        TypeError: If arguments have wrong types or awareness is mixed, including
+                   a naive anchor that generates aware boundaries
         ValueError: If window_duration <= 0 or empty timeline without anchor_time
+        OverflowError: If UTC conversion or a boundary exceeds datetime's range
     """
     if not isinstance(timeline, EmotionTimeline):
-        raise TypeError(f"timeline must be an EmotionTimeline, got {type(timeline).__name__}")
+        raise TypeError(
+            f"timeline must be an EmotionTimeline, got {type(timeline).__name__}"
+        )
     if not isinstance(window_duration, timedelta):
-        raise TypeError(f"window_duration must be a timedelta, got {type(window_duration).__name__}")
+        raise TypeError(
+            f"window_duration must be a timedelta, got {type(window_duration).__name__}"
+        )
     if window_duration <= timedelta(0):
         raise ValueError("window_duration must be positive")
-    
+    if anchor_time is not None and not isinstance(anchor_time, datetime):
+        raise TypeError("anchor_time must be a datetime or None")
+
     # Handle empty timeline
     if timeline.is_empty():
         if anchor_time is None:
             raise ValueError("Cannot segment empty timeline without anchor_time")
         return []
-    
-    # Determine anchor time
+
     if anchor_time is None:
-        anchor_time = timeline.start_time()
-    
-    # Compute window range
-    first_timestamp = timeline.start_time()
-    last_timestamp = timeline.end_time()
-    
-    # Calculate window indices for first and last events
-    first_window_idx = (first_timestamp - anchor_time) // window_duration
-    last_window_idx = (last_timestamp - anchor_time) // window_duration
-    
-    # Generate all windows in range (including empty ones)
+        anchor_time = timeline.events[0].timestamp
+    anchor_is_aware = anchor_time.utcoffset() is not None
+    anchor = anchor_time.astimezone(timezone.utc) if anchor_is_aware else anchor_time
+
+    buckets: Dict[int, List[EmotionEvent]] = {}
+    for event in timeline.events:
+        timestamp = event.timestamp
+        if (timestamp.utcoffset() is not None) != anchor_is_aware:
+            raise TypeError("Cannot mix naive and aware timestamps")
+        coordinate = timestamp.astimezone(timezone.utc) if anchor_is_aware else timestamp
+        index = (coordinate - anchor) // window_duration
+        buckets.setdefault(index, []).append(event)
+
     segments: List[Tuple[TimeWindow, EmotionTimeline]] = []
-    
-    for window_idx in range(first_window_idx, last_window_idx + 1):
-        # Define window boundaries
-        window_start = anchor_time + window_idx * window_duration
-        window_end = anchor_time + (window_idx + 1) * window_duration
-        
+    for window_idx in range(min(buckets), max(buckets) + 1):
+        window_start = anchor + window_idx * window_duration
+        window_end = window_start + window_duration
+        # A custom tzinfo may return a known offset at a generated boundary.
+        if not anchor_is_aware and (
+            window_start.utcoffset() is not None
+            or window_end.utcoffset() is not None
+        ):
+            raise TypeError("Naive window boundaries must remain naive")
         window = TimeWindow(
             start_time=window_start,
             end_time=window_end,
-            index=window_idx
+            index=window_idx,
         )
-        
-        # Filter events that fall within this window
-        events_in_window = [
-            event for event in timeline.events
-            if window.contains(event.timestamp)
-        ]
-        
-        # Create new EmotionTimeline for this segment
-        segment_timeline = EmotionTimeline(subject_id=timeline.subject_id, events=tuple(events_in_window))
-        
+        segment_timeline = EmotionTimeline(
+            subject_id=timeline.subject_id,
+            events=_events_in_timeline_order(buckets.get(window_idx, ())),
+        )
         segments.append((window, segment_timeline))
-    
+
     return segments
 
 
