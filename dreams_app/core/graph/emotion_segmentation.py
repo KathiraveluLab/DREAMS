@@ -28,7 +28,7 @@ Design Principles:
 Dependencies: EmotionTimeline and EmotionEvent from emotion_timeline.py
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from heapq import heappop, heappush
 from itertools import pairwise
 from typing import List, Dict, Tuple, Optional, Sequence
@@ -106,7 +106,10 @@ def _events_in_timeline_order(
         head = next(group, None)
         if head is not None:
             position, event = head
-            heappush(heads, (event.timestamp.astimezone(UTC), position, event, group))
+            heappush(
+                heads,
+                (event.timestamp.astimezone(timezone.utc), position, event, group),
+            )
 
     for group in by_timezone.values():
         group.sort(key=lambda item: item[1].timestamp)
@@ -177,14 +180,14 @@ def segment_timeline_fixed_windows(
     if anchor_time is None:
         anchor_time = timeline.events[0].timestamp
     anchor_is_aware = anchor_time.utcoffset() is not None
-    anchor = anchor_time.astimezone(UTC) if anchor_is_aware else anchor_time
+    anchor = anchor_time.astimezone(timezone.utc) if anchor_is_aware else anchor_time
 
     buckets: Dict[int, List[EmotionEvent]] = {}
     for event in timeline.events:
         timestamp = event.timestamp
         if (timestamp.utcoffset() is not None) != anchor_is_aware:
             raise TypeError("Cannot mix naive and aware timestamps")
-        coordinate = timestamp.astimezone(UTC) if anchor_is_aware else timestamp
+        coordinate = timestamp.astimezone(timezone.utc) if anchor_is_aware else timestamp
         index = (coordinate - anchor) // window_duration
         buckets.setdefault(index, []).append(event)
 
