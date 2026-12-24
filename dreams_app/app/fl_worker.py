@@ -184,20 +184,28 @@ def run_federated_round(app=None):
             # SECURITY: Do not log the caption/text content to avoid exposing user data
             for p in pending_posts:
                 lbl = p.get('corrected_label')
-                if lbl in label2id:
-                    training_data.append((p.get('caption'), label2id[lbl]))
+                caption = p.get('caption')
+                if lbl in label2id and isinstance(caption, str) and caption.strip():
+                    training_data.append((caption, label2id[lbl]))
                     valid_ids.append(p['_id'])
-                elif lbl == 'None':
-                    # Mark 'None' as processed but don't train
+                else:
+                    # Mark unusable claimed documents ('None', unknown label, or
+                    # missing/blank caption) as processed so they do not stay stuck
+                    # in 'processing' or crash tokenization.
                     mongo['posts'].update_one(
                         {'_id': p['_id'], 'is_fl_processed': 'processing', 'fl_round_id': round_id},
                         {'$set': {'is_fl_processed': True, 'fl_status': 'skipped'}, '$unset': {'processing_started_at': '', 'fl_round_id': ''}}
                     )
                     # Log only the document ID, not the content
-                    logger.debug(f"Skipped 'None' label for post {p['_id']}")
+                    if lbl == 'None':
+                        logger.debug(f"Skipped 'None' label for post {p['_id']}")
+                    elif lbl not in label2id:
+                        logger.warning(f"Skipped unrecognized label for post {p['_id']}")
+                    else:
+                        logger.warning(f"Skipped missing or blank caption for post {p['_id']}")
 
             if not training_data:
-                logger.info("No valid labels found (mostly 'None'). Marking processed and exiting.")
+                logger.info("No usable training samples in batch. Marked skipped and exiting.")
                 return
 
             # SECURITY: Only log counts/statistics, never actual user text
