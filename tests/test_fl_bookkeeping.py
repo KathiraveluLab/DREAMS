@@ -56,7 +56,14 @@ class FakeModel:
 
 
 class FakeTokenizer:
-    def __call__(self, *args, **kwargs):
+    def __init__(self, seen_texts=None):
+        self.seen_texts = seen_texts
+
+    def __call__(self, texts, *args, **kwargs):
+        if any(not isinstance(t, str) for t in texts):
+            raise TypeError("tokenizer expects string inputs")
+        if self.seen_texts is not None:
+            self.seen_texts.extend(texts)
         return {}
 
     def save_pretrained(self, path):
@@ -77,14 +84,18 @@ class FakeOptimizer:
 @pytest.fixture
 def worker(monkeypatch, tmp_path):
     """Patch fl_worker with a fake ML stack; ``state['on_forward']`` runs mid-training."""
-    state = {"on_forward": None, "passed": True}
+    state = {"on_forward": None, "passed": True, "tokenized": []}
     fake_torch = SimpleNamespace(
         tensor=lambda values: values,
         optim=SimpleNamespace(AdamW=FakeOptimizer),
     )
     monkeypatch.setattr(fl_worker, "torch", fake_torch)
     monkeypatch.setattr(fl_worker, "AutoConfig", SimpleNamespace(from_pretrained=lambda _id: SimpleNamespace(label2id=LABELS)))
-    monkeypatch.setattr(fl_worker, "AutoTokenizer", SimpleNamespace(from_pretrained=lambda _p: FakeTokenizer()))
+    monkeypatch.setattr(
+        fl_worker,
+        "AutoTokenizer",
+        SimpleNamespace(from_pretrained=lambda _p: FakeTokenizer(state["tokenized"])),
+    )
     monkeypatch.setattr(
         fl_worker,
         "AutoModelForSequenceClassification",
@@ -245,3 +256,49 @@ def test_stale_claims_are_released_even_in_a_negative_utc_offset(worker, app, mo
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_unrecognized_labels_and_missing_captions_are_skipped(worker, app):
+    posts = app.mongo["posts"]
+    ids = posts.insert_many(
+        [
+            {"caption": "valid one", "corrected_label": "Hope", "is_fl_processed": False},
+            {"caption": "valid two", "corrected_label": "Meaning", "is_fl_processed": False},
+            {"caption": "bad label", "corrected_label": "UnknownLabel", "is_fl_processed": False},
+            {"caption": None, "corrected_label": "Hope", "is_fl_processed": False},
+        ]
+    ).inserted_ids
+
+    fl_worker.run_federated_round(app=app)
+
+    assert worker["tokenized"] == ["valid one", "valid two"]
+    for doc_id in ids[:2]:
+        doc = posts.find_one({"_id": doc_id})
+        assert doc["is_fl_processed"] is True
+        assert doc["fl_status"] == "trained"
+        assert "fl_round_id" not in doc and "processing_started_at" not in doc
+
+    for doc_id in ids[2:]:
+        doc = posts.find_one({"_id": doc_id})
+        assert doc["is_fl_processed"] is True
+        assert doc["fl_status"] == "skipped"
+        assert "fl_round_id" not in doc and "processing_started_at" not in doc
+
+
+def test_round_exits_cleanly_when_all_claimed_posts_are_skipped(worker, app):
+    posts = app.mongo["posts"]
+    ids = posts.insert_many(
+        [
+            {"caption": "none label", "corrected_label": "None", "is_fl_processed": False},
+            {"caption": "bad label", "corrected_label": "Invalid", "is_fl_processed": False},
+            {"caption": None, "corrected_label": "Hope", "is_fl_processed": False},
+            {"caption": "   ", "corrected_label": "Identity", "is_fl_processed": False},
+        ]
+    ).inserted_ids
+
+    fl_worker.run_federated_round(app=app)
+
+    assert worker["tokenized"] == []
+    docs = list(posts.find({"_id": {"$in": ids}}))
+    assert all(d["is_fl_processed"] is True and d["fl_status"] == "skipped" for d in docs)
+    assert not any("fl_round_id" in d or "processing_started_at" in d for d in docs)
