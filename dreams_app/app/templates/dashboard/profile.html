@@ -205,12 +205,20 @@
             <div class="col-md-6 mb-4" style="border-right: 3px solid #333;">
                 <h2 class="section-title">What Makes Them Smile?</h2>
                 <p class="section-description">These are the most common words in positive moments.</p>
+                {% if positive_wordcloud_url %}
                 <img src="data:image/png;base64,{{ positive_wordcloud_url }}" alt="Positive Word Cloud" class="img-fluid">
+                {% else %}
+                <p class="section-description">Not enough words to show yet.</p>
+                {% endif %}
             </div>
             <div class="col-md-6 mb-4">
                 <h2 class="section-title">What’s Been Difficult?</h2>
                 <p class="section-description">These are the words often found in negative or hard moments.</p>
+                {% if negative_wordcloud_url %}
                 <img src="data:image/png;base64,{{ negative_wordcloud_url }}" alt="Negative Word Cloud" class="img-fluid">
+                {% else %}
+                <p class="section-description">Not enough words to show yet.</p>
+                {% endif %}
             </div>
         </div>
     </section>
