@@ -13,8 +13,9 @@ import hashlib
 import logging
 import torch
 import numpy as np
-from PIL import Image
 from torchvision import transforms
+
+from dreams_app.core.image_loading import open_upright
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +279,7 @@ def classify_scene(image_path):
 
     # Pipeline stability improvement: image preprocessing failure fallback
     try:
-        img = Image.open(image_path).convert("RGB")
+        img = open_upright(image_path)
         input_tensor = preprocess(img).unsqueeze(0)  # add batch dimension
     except Exception as e:
         logger.warning("Scene classification image preprocessing failed for %s: %s — returning unknown fallback", image_path, e)

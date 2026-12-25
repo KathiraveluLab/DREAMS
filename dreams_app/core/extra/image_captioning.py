@@ -2,7 +2,8 @@ import os
 import logging
 import threading
 import requests
-from PIL import Image
+
+from dreams_app.core.image_loading import open_upright
 
 try:
     import torch
@@ -21,9 +22,9 @@ _blip_model_lock = threading.Lock()
 
 def load_image(path_or_url):
     if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
-        return Image.open(requests.get(path_or_url, stream=True).raw).convert("RGB")
+        return open_upright(requests.get(path_or_url, stream=True).raw)
     elif os.path.isfile(path_or_url):
-        return Image.open(path_or_url).convert("RGB")
+        return open_upright(path_or_url)
     else:
         raise ValueError(f"Invalid image path or URL: {path_or_url}")
 
