@@ -2,12 +2,28 @@
 
 import base64
 import re
+from datetime import datetime
 
 import pytest
-from wordcloud import WordCloud
 
 from dreams_app.app.dashboard.main import generate_wordcloud_b64
-from test_dashboard_profile import _log_in, _post
+
+WordCloud = pytest.importorskip('wordcloud').WordCloud
+
+USER_ID = '507f1f77bcf86cd799439011'
+
+
+def _log_in_as_alice(client, mock_mongo):
+    mock_mongo.users.find_one.return_value = {
+        '_id': USER_ID,
+        'username': 'alice',
+        'email': 'alice@example.com',
+        'password_hash': 'unused',
+        'role': 'participant',
+        'participant_id': 'alice',
+    }
+    with client.session_transaction() as session:
+        session['_user_id'] = USER_ID
 
 
 @pytest.mark.parametrize('keywords', [
@@ -40,9 +56,11 @@ def test_drawing_error_propagates(monkeypatch):
 ])
 def test_profile_wordclouds(client, mock_mongo, monkeypatch, positive, negative):
     monkeypatch.setattr('dreams_app.app.dashboard.main.generate', None)
-    _log_in(client, mock_mongo, participant_id='alice')
+    _log_in_as_alice(client, mock_mongo)
     collection = mock_mongo.__getitem__.return_value
-    collection.find.return_value.sort.return_value = [_post(1)]
+    collection.find.return_value.sort.return_value = [
+        {'user_id': 'alice', 'timestamp': datetime(2026, 1, 1)},
+    ]
     keywords = {
         'positive_keywords': [{'keyword': 'garden' if positive else '2025'}],
         'negative_keywords': [{'keyword': 'storm' if negative else 'our'}],
