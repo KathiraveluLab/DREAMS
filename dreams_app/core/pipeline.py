@@ -122,7 +122,7 @@ class DreamsPipeline:
             return
 
         logger.info(f"Loading dataset from {csv_path}")
-        df = pd.read_csv(csv_path)
+        df = pd.read_csv(csv_path, dtype={"user_id": "string"})
 
         required_cols = {"user_id", "image_path", "caption"}
         if not required_cols.issubset(df.columns):
