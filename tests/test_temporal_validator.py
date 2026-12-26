@@ -141,6 +141,35 @@ def test_a_bad_value_does_not_hide_the_other_timestamps():
     assert len(_errors(data)) == 1
 
 
+@pytest.mark.parametrize("value", ["2026-13-45T10:00:00Z", "yesterday", ""])
+def test_unreadable_text_is_reported_with_its_location(value):
+    issues = validate_temporal({"samples": [
+        {"timestamp": "2024-01-01T10:00:00Z"},
+        {"timestamp": value},
+    ]})
+
+    assert len(issues) == 1
+    assert issues[0].severity == Severity.WARNING
+    assert issues[0].location == "samples[1].timestamp"
+    assert repr(value) in issues[0].message
+
+
+def test_only_unreadable_text_is_not_reported_as_no_timestamps():
+    issues = validate_temporal({"samples": [{"timestamp": "nope"}, {"timestamp": "never"}]})
+
+    assert [i.location for i in issues] == ["samples[0].timestamp", "samples[1].timestamp"]
+
+
+def test_unreadable_text_does_not_hide_an_ordering_error():
+    data = {"samples": [
+        {"timestamp": "2024-01-02T10:00:00Z"},
+        {"timestamp": "nope"},
+        {"timestamp": "2024-01-01T10:00:00Z"},
+    ]}
+
+    assert len(_errors(data)) == 1
+
+
 # --- the shipped examples keep their results ----------------------------------------------
 
 

@@ -5,6 +5,7 @@ Validates timestamp ordering and detects temporal anomalies:
 - Future timestamps
 - Non-monotonic sequences
 - Out-of-order events
+- Timestamp text that cannot be read
 """
 
 import re
@@ -28,9 +29,20 @@ def validate_temporal(data: dict, strict_monotonic: bool = False) -> List[Valida
     issues = []
     
     # Extract timestamps from data structure
-    timestamps = _extract_timestamps(data)
+    found = _extract_timestamps(data)
+    timestamps = [ts_info for ts_info in found if ts_info["timestamp"] is not None]
     
-    if not timestamps:
+    # Text that cannot be read can't be checked below, so report it here
+    for ts_info in found:
+        if ts_info["timestamp"] is None:
+            issues.append(ValidationIssue(
+                severity=Severity.WARNING,
+                category="temporal",
+                message=f"Unreadable timestamp: {ts_info['raw']!r} is not a valid ISO 8601 date/time",
+                location=ts_info["location"]
+            ))
+    
+    if not found:
         issues.append(ValidationIssue(
             severity=Severity.WARNING,
             category="temporal",
@@ -71,7 +83,8 @@ def _extract_timestamps(data: dict, parent_key: str = "") -> List[Dict[str, Any]
         parent_key: Parent location for building path strings
     
     Returns:
-        List of dicts with 'timestamp', 'location', and 'raw' keys
+        List of dicts with 'timestamp', 'location', and 'raw' keys. 'timestamp' is None
+        for text that cannot be read; other unusable values are left out.
     """
     timestamp_fields = {
         "timestamp", "time", "datetime", "created_at", "recorded_at",
@@ -87,7 +100,7 @@ def _extract_timestamps(data: dict, parent_key: str = "") -> List[Dict[str, Any]
             # Check if this is a timestamp field
             if key.lower() in timestamp_fields:
                 ts = _parse_timestamp(value)
-                if ts:
+                if ts or isinstance(value, str):
                     timestamps.append({
                         "timestamp": ts,
                         "location": location,
