@@ -118,7 +118,7 @@ class SentimentAnalyzer:
             return {"label": "Uncategorized", "score": 0.0}
 
         try:
-            results = classifier(text, truncation=True)
+            results = classifier(text, truncation=True, max_length= 512)
             top = pick_top_chime_result(results)
             # Keep the whole distribution so place-level CHIME profiles can be built later.
             scores = chime_score_map(results)

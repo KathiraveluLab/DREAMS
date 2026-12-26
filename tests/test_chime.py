@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch, MagicMock
-import torch
+import pytest
 from dreams_app.core.chime_classifier import chime_score_map
 from dreams_app.core.sentiment import SentimentAnalyzer
 
@@ -72,6 +72,7 @@ class TestChimeAnalysis(unittest.TestCase):
         self.assertTrue(classifier.call_args.kwargs['truncation'])
 
     def test_sentiment_cuts_long_captions(self):
+        torch = pytest.importorskip("torch")
         tokenizer = MagicMock(return_value={})
         config = MagicMock(id2label={0: 'negative', 1: 'neutral', 2: 'positive'})
         model = MagicMock()
