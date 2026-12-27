@@ -1,4 +1,4 @@
-from flask import render_template, request, url_for
+from flask import abort, render_template, request, url_for
 from flask import current_app
 from . import bp
 import io
@@ -13,6 +13,7 @@ from dreams_app.app.authz import (
     accessible_participant_ids,
     participant_access_required,
 )
+from dreams_app.core.chime_classifier import CHIME_LABELS
 from dreams_app.core.extra.location_analysis import build_location_trend_summaries
 
 try:
@@ -37,7 +38,7 @@ except ImportError:  # pragma: no cover - optional in lightweight environments
     generate = None
 
 # Security: Whitelist of valid CHIME labels
-VALID_CHIME_LABELS = {'Connectedness', 'Hope', 'Identity', 'Meaning', 'Empowerment', 'None'}
+VALID_CHIME_LABELS = {*CHIME_LABELS, 'None'}
 
 # Security: Rate limiting configuration
 MAX_CORRECTIONS_PER_HOUR = 10
@@ -88,7 +89,7 @@ def profile(target):
 
     target_user_id = target
     user_posts = list(
-    mongo.find({'user_id': target_user_id}).sort('timestamp', 1)
+        mongo.find({'user_id': target_user_id}).sort([('timestamp', 1), ('_id', 1)])
     )
 
     if not user_posts:
@@ -252,7 +253,8 @@ def profile(target):
         negative_wordcloud_url=wordcloud_negative_data, 
         thematics=thematics,
         user_id=str(target_user_id),
-        latest_post=latest_post  # Pass only the latest post for feedback
+        latest_post=latest_post,
+        has_earlier_posts=len(user_posts) > 1,
     )
 
 @bp.route('/user/<string:target>/narrative', methods=['GET'])
@@ -407,6 +409,43 @@ def thematic_refresh(user_id):
         current_app.logger.exception("Error regenerating thematics")
         return failure('Failed to refresh thematics')
 
+
+@bp.route('/review_chime')
+@login_required
+def review_chime():
+    """Show one earlier prediction without rebuilding the profile charts."""
+    if current_user.role != 'participant':
+        abort(403)
+
+    before = request.args.get('before')
+    if not ObjectId.is_valid(before):
+        abort(404)
+
+    posts = current_app.mongo['posts']
+    owner = current_user.participant_id
+    anchor = posts.find_one({'user_id': owner, '_id': ObjectId(before)}, {'timestamp': 1})
+    if not anchor or not anchor.get('timestamp'):
+        abort(404)
+
+    # Break timestamp ties by ID so skipping an entry never repeats it.
+    timestamp = anchor['timestamp']
+    post = posts.find_one(
+        {
+            'user_id': owner,
+            'corrected_label': None,
+            'chime_analysis.label': {'$in': list(CHIME_LABELS)},
+            'caption': {'$regex': r'\S'},
+            '$or': [
+                {'timestamp': {'$lt': timestamp}},
+                {'timestamp': timestamp, '_id': {'$lt': anchor['_id']}},
+            ],
+        },
+        {'timestamp': 1, 'caption': 1, 'chime_analysis.label': 1},
+        sort=[('timestamp', -1), ('_id', -1)],
+    )
+    return render_template('dashboard/review_chime.html', post=post, labels=CHIME_LABELS)
+
+
 @bp.route('/correct_chime', methods=['POST'])
 @login_required
 def correct_chime():
@@ -420,6 +459,9 @@ def correct_chime():
 
     post_id = data.get('post_id')
     corrected_label = data.get('corrected_label')
+    first_review = data.get('first_review', False)
+    if not isinstance(first_review, bool):
+        return jsonify({'success': False, 'error': 'first_review must be a boolean'}), 400
 
     if not all([post_id, corrected_label]):
         return jsonify({'success': False, 'error': 'Missing fields'}), 400
@@ -455,8 +497,12 @@ def correct_chime():
     
     # Step 1: ALWAYS save the correction to the queue first
     now = datetime.datetime.now(datetime.timezone.utc)
+    query = {'_id': post_object_id, 'user_id': current_user.participant_id}
+    if first_review:
+        # A stale review page must not overwrite feedback from another tab.
+        query['corrected_label'] = None
     result = mongo.update_one(
-        {'_id': post_object_id, 'user_id': current_user.participant_id},
+        query,
         {
             '$set': {
                 'corrected_label': corrected_label,  # Current correction
@@ -478,8 +524,9 @@ def correct_chime():
         # Step 2: Check if we should trigger training (non-blocking)
         _maybe_trigger_fl_training(current_app._get_current_object())
         return jsonify({'success': True})
-    else:
-        return jsonify({'success': False, 'error': 'Post not found or no change'}), 404
+    if first_review:
+        return jsonify({'success': False, 'error': 'Entry no longer available for review.'}), 409
+    return jsonify({'success': False, 'error': 'Post not found or no change'}), 404
 
 
 def _maybe_trigger_fl_training(app):

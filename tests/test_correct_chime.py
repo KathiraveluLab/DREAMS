@@ -311,3 +311,93 @@ def test_correct_chime_rejects_non_participant_roles(app, client, role):
     assert 'corrected_label' not in post
     assert 'correction_history' not in post
     trigger.assert_not_called()
+
+
+def test_review_older_predictions_in_order(app, client):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    posts = app.mongo.posts
+
+    def entry(caption, day, label='Hope', **fields):
+        return posts.insert_one({
+            'user_id': 'p-001', 'caption': caption,
+            'timestamp': datetime.datetime(2026, 1, day),
+            'chime_analysis': {'label': label}, **fields,
+        }).inserted_id
+
+    oldest = entry('First entry', 1)
+    older = entry('Second entry', 1)
+    entry('Already reviewed', 2, corrected_label='None')
+    entry('Unavailable', 3, label='Uncategorized')
+    entry('   ', 4)
+    entry('Missing analysis', 4, chime_analysis=None)
+    latest = entry('Latest entry', 5)
+    foreign = posts.insert_one({
+        'user_id': 'p-002', 'timestamp': datetime.datetime(2026, 1, 4),
+        'caption': 'Other participant', 'chime_analysis': {'label': 'Hope'},
+    }).inserted_id
+
+    def review(before):
+        return client.get('/dashboard/review_chime', query_string={'before': str(before)})
+
+    assert review(foreign).status_code == 404
+    assert review('bad-id').status_code == 404
+    assert review(ObjectId()).status_code == 404
+    page = review(latest)
+    assert page.status_code == 200
+    assert b'Second entry' in page.data
+    assert f'?before={older}' in page.get_data(as_text=True)
+    assert b'First entry' not in page.data
+    assert b'Other participant' not in page.data
+    assert b'First entry' in review(older).data
+    assert b'No earlier predictions' in review(oldest).data
+    assert 'corrected_label' not in posts.find_one({'_id': older})
+
+    with patch(FL_TRIGGER) as trigger:
+        assert _correct(client, post_id=str(older), first_review=True).status_code == 200
+        stale = _correct(client, post_id=str(older), first_review=True, corrected_label='Meaning')
+        assert stale.status_code == 409
+        trigger.assert_called_once()
+    saved = posts.find_one({'_id': older})
+    assert saved['corrected_label'] == 'Hope'
+    assert len(saved['correction_history']) == 1
+    assert saved['is_fl_processed'] is False
+    assert b'First entry' in review(latest).data
+
+
+@pytest.mark.parametrize('role', ['admin', 'provider'])
+def test_review_is_participant_only(client, mock_mongo, role):
+    _log_in(client, mock_mongo)
+    mock_mongo.users.find_one.return_value['role'] = role
+    assert client.get(f'/dashboard/review_chime?before={POST_ID}').status_code == 403
+
+
+def test_first_review_cannot_change_another_participants_post(app, client):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    post_id = _new_post(app, 'p-002')
+    original = app.mongo.posts.find_one({'_id': ObjectId(post_id)})
+
+    with patch(FL_TRIGGER) as trigger:
+        response = _correct(client, post_id=post_id, first_review=True)
+
+    assert response.status_code == 409
+    assert app.mongo.posts.find_one({'_id': ObjectId(post_id)}) == original
+    trigger.assert_not_called()
+
+
+def test_review_requires_login(client):
+    response = client.get(f'/dashboard/review_chime?before={POST_ID}')
+    assert response.status_code == 302
+    assert '/auth/login' in response.headers['Location']
+
+
+def test_invalid_first_review_flag_does_not_replace_feedback(app, client):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    post_id = app.mongo.posts.insert_one({
+        'user_id': 'p-001', 'corrected_label': 'Meaning',
+    }).inserted_id
+
+    with patch(FL_TRIGGER) as trigger:
+        response = _correct(client, post_id=str(post_id), first_review='true')
+        trigger.assert_not_called()
+    assert response.status_code == 400
+    assert app.mongo.posts.find_one({'_id': post_id})['corrected_label'] == 'Meaning'
