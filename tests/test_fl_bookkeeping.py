@@ -131,6 +131,48 @@ def _add_corrections(posts, count=BATCH):
     ).inserted_ids
 
 
+def test_unreadable_label_map_returns_corrections_to_the_queue(worker, app, monkeypatch):
+    def unreachable(_path):
+        raise OSError("model config is unavailable")
+
+    monkeypatch.setattr(fl_worker, "AutoConfig", SimpleNamespace(from_pretrained=unreachable))
+    posts = app.mongo["posts"]
+    ids = _add_corrections(posts)
+
+    fl_worker.run_federated_round(app=app)
+
+    assert worker["tokenized"] == []
+    for doc in posts.find({"_id": {"$in": ids}}):
+        assert doc["is_fl_processed"] is False
+        assert "fl_status" not in doc
+        assert "fl_round_id" not in doc
+
+
+@pytest.mark.parametrize("has_production_model", [False, True])
+def test_label_ids_come_from_the_model_being_trained(worker, app, monkeypatch, has_production_model):
+    if has_production_model:
+        os.makedirs(fl_worker.PRODUCTION_MODEL_DIR)
+    expected_path = fl_worker.PRODUCTION_MODEL_DIR if has_production_model else fl_worker.BASE_MODEL_ID
+    requested, trained = [], []
+
+    def load_config(path):
+        requested.append(path)
+        return SimpleNamespace(label2id={"Connectedness": 0, "Empowerment": 1, "Hope": 2, "Identity": 3, "Meaning": 4})
+
+    def validate(_model, _tokenizer, samples, _label2id):
+        trained.extend(samples)
+        return True
+
+    monkeypatch.setattr(fl_worker, "AutoConfig", SimpleNamespace(from_pretrained=load_config))
+    monkeypatch.setattr(fl_worker, "validate_model", validate)
+    _add_corrections(app.mongo["posts"])
+
+    fl_worker.run_federated_round(app=app)
+
+    assert requested == [expected_path]
+    assert [label_id for _, label_id in trained] == [2] * BATCH
+
+
 def test_finished_round_marks_claimed_posts_trained(worker, app):
     posts = app.mongo["posts"]
     ids = _add_corrections(posts)
