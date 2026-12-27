@@ -61,6 +61,26 @@ def _post(day, **fields):
     return {'user_id': 'alice', 'timestamp': datetime(2026, 1, day), **fields}
 
 
+def test_profile_links_to_review_before_latest_entry(client, mock_mongo, monkeypatch):
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
+        _post(1, _id='5f0000000000000000000002', chime_analysis={'label': 'Hope'}),
+        _post(2, _id='5f0000000000000000000003', corrected_label='Identity'),
+    ])
+
+    assert response.status_code == 200
+    assert b'/dashboard/review_chime?before=5f0000000000000000000003' in response.data
+
+
+def test_latest_feedback_uses_first_review_guard(client, mock_mongo, monkeypatch):
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
+        _post(1, _id='5f0000000000000000000002', chime_analysis={'label': 'Hope'}),
+    ])
+
+    assert b'Accept Prediction' in response.data
+    assert b'first_review: true' in response.data
+    assert b'Review previous predictions' not in response.data
+
+
 def test_profile_counts_posts_without_sentiment_as_neutral(client, mock_mongo, monkeypatch):
     response = _profile_with_posts(client, mock_mongo, monkeypatch, [
         _post(1, sentiment={'label': 'positive', 'score': 0.9}),
@@ -86,23 +106,3 @@ def test_profile_renders_when_latest_post_has_none_chime_analysis(
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert re.search(r'<span class="badge bg-info[^>]*>\s*None\s*</span>', html)
-
-
-def test_profile_links_to_review_before_latest_entry(client, mock_mongo, monkeypatch):
-    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
-        _post(1, _id='5f0000000000000000000002', chime_analysis={'label': 'Hope'}),
-        _post(2, _id='5f0000000000000000000003', corrected_label='Identity'),
-    ])
-
-    assert response.status_code == 200
-    assert b'/dashboard/review_chime?before=5f0000000000000000000003' in response.data
-
-
-def test_latest_feedback_uses_first_review_guard(client, mock_mongo, monkeypatch):
-    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
-        _post(1, _id='5f0000000000000000000002', chime_analysis={'label': 'Hope'}),
-    ])
-
-    assert b'Accept Prediction' in response.data
-    assert b'first_review: true' in response.data
-    assert b'Review previous predictions' not in response.data

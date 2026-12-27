@@ -1,4 +1,4 @@
-"""Tests for POST /dashboard/correct_chime."""
+"""Tests for reviewing and correcting CHIME predictions."""
 
 import datetime
 from unittest.mock import MagicMock, patch
@@ -401,3 +401,73 @@ def test_invalid_first_review_flag_does_not_replace_feedback(app, client):
         trigger.assert_not_called()
     assert response.status_code == 400
     assert app.mongo.posts.find_one({'_id': post_id})['corrected_label'] == 'Meaning'
+
+
+def test_review_uses_the_same_utc_order_as_the_profile(app, client):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    posts = app.mongo.posts
+
+    def entry(text, timestamp):
+        return posts.insert_one({
+            'user_id': 'p-001', 'caption': text, 'timestamp': timestamp,
+            'chime_analysis': {'label': 'Hope'},
+        }).inserted_id
+
+    middle = entry('Fractional second', '2026-01-01T10:00:00.000001Z')
+    # Same instant, different storage types. The later ID comes first.
+    oldest = entry('Offset string', '2026-01-01T15:30:00+05:30')
+    tied = entry('UTC date', datetime.datetime(2026, 1, 1, 10))
+    latest = entry('Newest', '2026-01-01T07:00:00-04:00')
+
+    profile = client.get('/dashboard/user/p-001')
+    assert profile.status_code == 200
+    assert f'?before={latest}' in profile.get_data(as_text=True)
+    for anchor, expected in [(latest, middle), (middle, tied), (tied, oldest)]:
+        page = client.get(f'/dashboard/review_chime?before={anchor}')
+        assert page.status_code == 200
+        assert f'?before={expected}' in page.get_data(as_text=True)
+        assert b'2026-01-01 10:00' in page.data
+    assert b'No earlier predictions' in client.get(f'/dashboard/review_chime?before={oldest}').data
+
+
+@pytest.mark.parametrize('invalid_time', [
+    '2026-01-02-invalid', '0001-01-01T00:00:00Z', '9999-12-31', datetime.datetime.min,
+])
+def test_review_skips_invalid_timestamps(app, client, invalid_time):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    valid, bad, missing, anchor = app.mongo.posts.insert_many([
+        {'user_id': 'p-001', 'timestamp': ts, 'caption': 'Entry', 'chime_analysis': {'label': 'Hope'}}
+        for ts in ['2026-01-01T00:00:00', invalid_time, None, datetime.datetime(2026, 1, 3)]
+    ]).inserted_ids
+    for invalid in (bad, missing):
+        assert client.get(f'/dashboard/review_chime?before={invalid}').status_code == 404
+    profile = client.get('/dashboard/user/p-001')
+    assert f'?before={anchor}' in profile.get_data(as_text=True)
+    page = client.get(f'/dashboard/review_chime?before={anchor}')
+    assert f'?before={valid}' in page.get_data(as_text=True)
+    assert b'No earlier predictions' in client.get(f'/dashboard/review_chime?before={valid}').data
+
+
+def test_review_shares_hourly_limit_with_latest_feedback(app, client, monkeypatch):
+    _real_db_log_in_mapped(app, client, 'p-001')
+    monkeypatch.setattr('dreams_app.app.dashboard.main.MAX_CORRECTIONS_PER_HOUR', 2)
+    oldest, older, latest = app.mongo.posts.insert_many([
+        {'user_id': 'p-001', 'timestamp': datetime.datetime(2026, 1, day),
+         'caption': 'Entry', 'chime_analysis': {'label': 'Hope'}}
+        for day in (1, 2, 3)
+    ]).inserted_ids
+
+    with patch(FL_TRIGGER) as trigger:
+        correction = _correct(client, post_id=str(latest), first_review=True, corrected_label='Meaning')
+        assert correction.status_code == 200
+        page = client.get(f'/dashboard/review_chime?before={latest}')
+        assert b'2 predictions per hour' in page.data
+        assert client.get(f'/dashboard/review_chime?before={older}').status_code == 200
+        assert _correct(client, post_id=str(older), first_review=True).status_code == 200
+        limited = _correct(client, post_id=str(oldest), first_review=True)
+        assert limited.status_code == 429
+        assert trigger.call_count == 2
+
+    assert 'corrected_label' not in app.mongo.posts.find_one({'_id': oldest})
+    retry = client.get(f'/dashboard/review_chime?before={latest}')
+    assert f'?before={oldest}' in retry.get_data(as_text=True)

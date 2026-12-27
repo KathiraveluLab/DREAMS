@@ -73,6 +73,24 @@ def main():
     unique_users = accessible_participant_ids()
     return render_template('dashboard/main.html', users=unique_users)
 
+
+def _post_time(value):
+    """Compare stored dates and ISO strings as naive UTC, as in the narrative pipeline."""
+    try:
+        if isinstance(value, str):
+            value = datetime.datetime.fromisoformat(value)
+        if not isinstance(value, datetime.datetime):
+            return None
+        if value.tzinfo is not None:
+            value = value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        # Keep the review cursor within the profile chart's timestamp range.
+        if pd is not None and not (pd.Timestamp.min <= value <= pd.Timestamp.max):
+            return None
+        return value
+    except (ValueError, OverflowError):
+        return None
+
+
 @bp.route('/user/<string:target>', methods =['GET'])
 @login_required
 @participant_access_required('target')
@@ -88,9 +106,13 @@ def profile(target):
     
 
     target_user_id = target
-    user_posts = list(
-        mongo.find({'user_id': target_user_id}).sort([('timestamp', 1), ('_id', 1)])
-    )
+    # Keep equal instants in ID order, even across different timestamp types.
+    user_posts = []
+    for post in mongo.find({'user_id': target_user_id}).sort('_id', 1):
+        timestamp = _post_time(post.get('timestamp'))
+        if timestamp is not None:
+            post['timestamp'] = timestamp
+            user_posts.append(post)
 
     if not user_posts:
         return "No posts found.", 404
@@ -241,9 +263,8 @@ def profile(target):
     wordcloud_positive_data = generate_wordcloud_b64(positive_keywords, 'GnBu')
     wordcloud_negative_data = generate_wordcloud_b64(negative_keywords, 'OrRd')
 
-    # Sort posts to get the latest one
-    # The user_posts list is already sorted by timestamp ascending. The latest post is the last one.
-    latest_post = user_posts[-1] if user_posts else None
+    # The most recent entry is the starting point for the review cursor.
+    latest_post = max(user_posts, key=lambda post: (post['timestamp'], post.get('_id')))
 
     return render_template(
         'dashboard/profile.html', 
@@ -410,6 +431,49 @@ def thematic_refresh(user_id):
         return failure('Failed to refresh thematics')
 
 
+def _previous_prediction(posts, owner, timestamp, post_id):
+    """Return the closest eligible entry before the (UTC timestamp, ID) cursor."""
+    eligible = {
+        'user_id': owner,
+        'corrected_label': None,
+        'chime_analysis.label': {'$in': list(CHIME_LABELS)},
+        'caption': {'$regex': r'\S'},
+    }
+    # BSON dates have millisecond precision. If an ISO cursor falls between
+    # milliseconds, all dates in the truncated millisecond precede it.
+    if timestamp.microsecond % 1000:
+        before = {'timestamp': {'$lte': timestamp}}
+    else:
+        before = {'$or': [
+            {'timestamp': {'$lt': timestamp}},
+            {'timestamp': timestamp, '_id': {'$lt': post_id}},
+        ]}
+    fields = {'timestamp': 1, 'caption': 1, 'chime_analysis.label': 1}
+    post = posts.find_one(
+        {**eligible, **before}, fields, sort=[('timestamp', -1), ('_id', -1)]
+    )
+
+    # MongoDB date comparisons exclude strings. Offsets make lexical ordering
+    # unreliable, so compare only legacy timestamps in Python.
+    cursor = (timestamp, post_id)
+    date = _post_time(post['timestamp']) if post else None
+    best = (date, post['_id']) if date is not None else None
+    strings = {**eligible, 'timestamp': {'$type': 'string'}}
+    for candidate in posts.find(strings, fields):
+        instant = _post_time(candidate['timestamp'])
+        if instant is None:
+            continue
+        key = (instant, candidate['_id'])
+        if key < cursor and (best is None or key > best):
+            best = key
+            post = candidate
+
+    if best is None:
+        return None
+    post['timestamp'] = best[0]
+    return post
+
+
 @bp.route('/review_chime')
 @login_required
 def review_chime():
@@ -424,26 +488,15 @@ def review_chime():
     posts = current_app.mongo['posts']
     owner = current_user.participant_id
     anchor = posts.find_one({'user_id': owner, '_id': ObjectId(before)}, {'timestamp': 1})
-    if not anchor or not anchor.get('timestamp'):
+    timestamp = _post_time(anchor.get('timestamp')) if anchor else None
+    if timestamp is None:
         abort(404)
 
-    # Break timestamp ties by ID so skipping an entry never repeats it.
-    timestamp = anchor['timestamp']
-    post = posts.find_one(
-        {
-            'user_id': owner,
-            'corrected_label': None,
-            'chime_analysis.label': {'$in': list(CHIME_LABELS)},
-            'caption': {'$regex': r'\S'},
-            '$or': [
-                {'timestamp': {'$lt': timestamp}},
-                {'timestamp': timestamp, '_id': {'$lt': anchor['_id']}},
-            ],
-        },
-        {'timestamp': 1, 'caption': 1, 'chime_analysis.label': 1},
-        sort=[('timestamp', -1), ('_id', -1)],
+    post = _previous_prediction(posts, owner, timestamp, anchor['_id'])
+    return render_template(
+        'dashboard/review_chime.html', post=post, labels=CHIME_LABELS,
+        hourly_limit=MAX_CORRECTIONS_PER_HOUR,
     )
-    return render_template('dashboard/review_chime.html', post=post, labels=CHIME_LABELS)
 
 
 @bp.route('/correct_chime', methods=['POST'])

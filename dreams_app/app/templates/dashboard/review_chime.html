@@ -7,9 +7,13 @@
         <h1 class="h3 my-4">Review previous predictions</h1>
         {% if post %}
         <article class="card p-4">
-            <time class="text-muted">{{ post.timestamp.strftime('%Y-%m-%d %H:%M') }}</time>
+            <time class="text-muted">{{ post.timestamp.strftime('%Y-%m-%d %H:%M') }} UTC</time>
             <p class="lead my-3 text-break">{{ post.caption }}</p>
             <p>CHIME prediction: <strong>{{ post.chime_analysis.label }}</strong></p>
+            <p class="form-text">
+                You can accept or correct up to {{ hourly_limit }} predictions per hour
+                across all entries. Skipping does not count.
+            </p>
             <form id="feedback">
                 <label class="form-label" for="dimension">Keep the prediction or choose a different dimension</label>
                 <select class="form-select" id="dimension">
@@ -46,7 +50,9 @@
                         window.location.replace(document.getElementById('skip').href);
                         return;
                     }
-                    error.textContent = result.error;
+                    error.textContent = response.status === 429
+                        ? 'Hourly limit reached. Your feedback was not saved. Try again later or skip for now.'
+                        : result.error;
                     button.disabled = response.status === 409;
                 } catch {
                     error.textContent = 'Could not confirm your feedback. Refresh the page and try again.';
