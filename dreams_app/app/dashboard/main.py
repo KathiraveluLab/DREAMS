@@ -224,7 +224,8 @@ def profile(target):
     thematics_data = current_app.mongo['thematic_analysis'].find_one({'user_id': str(target_user_id)})
     
     if not thematics_data or "data" not in thematics_data:
-        if generate is None:
+        # Without keywords there is nothing to find themes in, so don't ask Gemini.
+        if generate is None or not has_keywords(positive_keywords, negative_keywords):
             thematics = {}
         else:
             try:
@@ -370,13 +371,17 @@ def show_clusters(user_id):
 
     return render_template('dashboard/clusters.html', grouped=grouped)
 
+def has_keywords(*keyword_lists):
+    """Return True if any keyword is more than blank space."""
+    return any(str(keyword).strip() for keywords in keyword_lists for keyword in keywords)
+
 @bp.route('/refresh_thematic/<user_id>', methods=['POST'])
 @login_required
 @participant_access_required('user_id')
 def thematic_refresh(user_id):
     # profile.html reads `success` and `message` from every response.
-    def failure(message):
-        return jsonify({'success': False, 'error': message, 'message': message}), 500
+    def failure(message, status=500):
+        return jsonify({'success': False, 'error': message, 'message': message}), status
 
     try:
         if generate is None:
@@ -386,6 +391,9 @@ def thematic_refresh(user_id):
         positive_keywords = [item['keyword'] for item in keywords_data.get('positive_keywords', [])] if keywords_data else []
 
         negative_keywords = [item['keyword'] for item in keywords_data.get('negative_keywords', [])] if keywords_data else []
+
+        if not has_keywords(positive_keywords, negative_keywords):
+            return failure('There are no keywords to find themes in yet.', 400)
 
         thematic_data = generate(str(user_id), positive_keywords, negative_keywords, current_app.mongo['thematic_analysis'])
         current_app.logger.info("Refreshed thematic data:")

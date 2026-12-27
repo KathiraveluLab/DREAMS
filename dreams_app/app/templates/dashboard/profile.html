@@ -241,6 +241,8 @@
                     </div>
                 </div>
             </div>
+            {% else %}
+            <p class="section-description">No themes to show yet.</p>
             {% endfor %}
         </div>
     </section>
@@ -263,6 +265,8 @@
                     </div>
                 </div>
             </div>
+            {% else %}
+            <p class="section-description">No themes to show yet.</p>
             {% endfor %}
             <div class="text-end my-3">
                 <button class="btn btn-outline-primary" onclick="refreshThematic()">🔄 Refresh Thematic Analysis</button>
