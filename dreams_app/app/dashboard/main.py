@@ -2,6 +2,7 @@ from flask import render_template, request, url_for
 from flask import current_app
 from . import bp
 import io
+import re
 import base64
 import threading
 from flask_login import login_required, current_user
@@ -42,6 +43,9 @@ VALID_CHIME_LABELS = {'Connectedness', 'Hope', 'Identity', 'Meaning', 'Empowerme
 # Security: Rate limiting configuration
 MAX_CORRECTIONS_PER_HOUR = 10
 
+# Keeps the page short when there are many different words
+MAX_HINDI_WORDS = 50
+
 def generate_wordcloud_b64(keywords, colormap):
     """Return a base64-encoded PNG or None if no word cloud is available."""
     if not keywords or WordCloud is None:
@@ -65,6 +69,33 @@ def generate_wordcloud_b64(keywords, colormap):
     data = base64.b64encode(buf.read()).decode('utf-8')
     buf.close()
     return data
+
+def hindi_word_cloud(keywords, colormap):
+    """Return words to show as page text, or an empty list if there is no Hindi.
+
+    WordCloud's font has no Hindi letters, and Pillow can only join them if the
+    server has FriBiDi installed. The browser draws these words instead, as it
+    already does for captions.
+    """
+    if WordCloud is None:
+        return []
+
+    # The default pattern cuts Hindi words at vowel signs, so allow signs and joiners.
+    counts = WordCloud(regexp=r"\w[\w\u0900-\u0963\u200c\u200d']*").process_text(' '.join(keywords))
+    if not re.search(r'[\u0900-\u097f]', ' '.join(counts)):
+        return []
+
+    words = sorted(counts, key=counts.get, reverse=True)[:MAX_HINDI_WORDS]
+    colors = matplotlib.colormaps[colormap]
+    return [
+        {
+            'text': word,
+            'size': round(1 + 1.2 * counts[word] / counts[words[0]], 2),
+            # The middle of the colormap is easy to read on the dark page.
+            'color': matplotlib.colors.to_hex(colors(0.2 + 0.4 * i / len(words))),
+        }
+        for i, word in enumerate(words)
+    ]
 
 @bp.route('/', methods =['GET'])
 @login_required
@@ -235,9 +266,13 @@ def profile(target):
     else:
         thematics = thematics_data["data"]
 
+    # Hindi words are shown as page text, all others as an image
+    positive_words = hindi_word_cloud(positive_keywords, 'GnBu')
+    negative_words = hindi_word_cloud(negative_keywords, 'OrRd')
+
     # Generate word clouds using helper function
-    wordcloud_positive_data = generate_wordcloud_b64(positive_keywords, 'GnBu')
-    wordcloud_negative_data = generate_wordcloud_b64(negative_keywords, 'OrRd')
+    wordcloud_positive_data = None if positive_words else generate_wordcloud_b64(positive_keywords, 'GnBu')
+    wordcloud_negative_data = None if negative_words else generate_wordcloud_b64(negative_keywords, 'OrRd')
 
     # Sort posts to get the latest one
     # The user_posts list is already sorted by timestamp ascending. The latest post is the last one.
@@ -249,6 +284,8 @@ def profile(target):
         chime_plot_url=chime_plot_data, 
         positive_wordcloud_url=wordcloud_positive_data, 
         negative_wordcloud_url=wordcloud_negative_data, 
+        positive_words=positive_words,
+        negative_words=negative_words,
         thematics=thematics,
         user_id=str(target_user_id),
         latest_post=latest_post  # Pass only the latest post for feedback
