@@ -302,3 +302,27 @@ def test_round_exits_cleanly_when_all_claimed_posts_are_skipped(worker, app):
     docs = list(posts.find({"_id": {"$in": ids}}))
     assert all(d["is_fl_processed"] is True and d["fl_status"] == "skipped" for d in docs)
     assert not any("fl_round_id" in d or "processing_started_at" in d for d in docs)
+
+
+def test_unhashable_corrected_labels_are_skipped_without_type_error(worker, app):
+    posts = app.mongo["posts"]
+    ids = posts.insert_many(
+        [
+            {"caption": "valid post", "corrected_label": "Hope", "is_fl_processed": False},
+            {"caption": "list label", "corrected_label": ["Hope"], "is_fl_processed": False},
+            {"caption": "dict label", "corrected_label": {"label": "Hope"}, "is_fl_processed": False},
+            {"caption": "int label", "corrected_label": 123, "is_fl_processed": False},
+        ]
+    ).inserted_ids
+
+    fl_worker.run_federated_round(app=app)
+
+    assert worker["tokenized"] == ["valid post"]
+    trained = posts.find_one({"_id": ids[0]})
+    assert trained["is_fl_processed"] is True and trained["fl_status"] == "trained"
+
+    for doc_id in ids[1:]:
+        doc = posts.find_one({"_id": doc_id})
+        assert doc["is_fl_processed"] is True
+        assert doc["fl_status"] == "skipped"
+        assert "fl_round_id" not in doc and "processing_started_at" not in doc

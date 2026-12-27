@@ -185,7 +185,8 @@ def run_federated_round(app=None):
             for p in pending_posts:
                 lbl = p.get('corrected_label')
                 caption = p.get('caption')
-                if lbl in label2id and isinstance(caption, str) and caption.strip():
+                valid_label = isinstance(lbl, str) and lbl in label2id
+                if valid_label and isinstance(caption, str) and caption.strip():
                     training_data.append((caption, label2id[lbl]))
                     valid_ids.append(p['_id'])
                 else:
@@ -199,7 +200,7 @@ def run_federated_round(app=None):
                     # Log only the document ID, not the content
                     if lbl == 'None':
                         logger.debug(f"Skipped 'None' label for post {p['_id']}")
-                    elif lbl not in label2id:
+                    elif not valid_label:
                         logger.warning(f"Skipped unrecognized label for post {p['_id']}")
                     else:
                         logger.warning(f"Skipped missing or blank caption for post {p['_id']}")
