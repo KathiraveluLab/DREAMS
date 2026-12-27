@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+import requests
 from PIL import Image
 
 from dreams_app.core import embeddings
@@ -33,16 +34,34 @@ def _assert_upright(img):
     assert pixels[200, 280].tolist() == [0, 0, 255]
 
 
+def _response(body):
+    response = requests.Response()
+    response.raw = BytesIO(body)
+    return response
+
+
 def test_captioning_loads_local_photo_upright(sideways_photo):
     _assert_upright(image_captioning.load_image(sideways_photo))
 
 
 def test_captioning_loads_remote_photo_upright(sideways_photo):
     with open(sideways_photo, "rb") as f:
-        response = MagicMock(raw=BytesIO(f.read()))
-    with patch.object(image_captioning.requests, "get", return_value=response):
+        response = _response(f.read())
+    with patch.object(
+        image_captioning.requests, "get", return_value=response
+    ) as mock_get:
         img = image_captioning.load_image("https://example.org/photo.png")
     _assert_upright(img)
+    assert response.raw.closed
+    assert mock_get.call_args.kwargs["timeout"] == 10
+
+
+def test_remote_response_is_closed_when_image_is_invalid():
+    response = _response(b"not an image")
+    with patch.object(image_captioning.requests, "get", return_value=response):
+        with pytest.raises(OSError):
+            image_captioning.load_image("https://example.org/photo.png")
+    assert response.raw.closed
 
 
 def test_image_embedding_uses_upright_photo(sideways_photo):
@@ -82,3 +101,15 @@ def test_corrupt_exif_does_not_block_captioning(tmp_path, exif):
     path = tmp_path / "corrupt.png"
     Image.new("RGB", (40, 30), "red").save(path, exif=exif)
     assert image_captioning.load_image(str(path)).size == (40, 30)
+
+
+def test_truncated_photo_is_not_reported_as_an_exif_problem(tmp_path, caplog):
+    path = tmp_path / "truncated.jpg"
+    Image.effect_noise((400, 300), 50).save(path)
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+
+    with pytest.raises(OSError):
+        image_captioning.load_image(str(path))
+
+    assert "EXIF orientation" not in caplog.text
