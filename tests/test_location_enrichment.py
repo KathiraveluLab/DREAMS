@@ -337,6 +337,23 @@ class TestExtractGps:
 
         assert result is None
 
+    @pytest.mark.parametrize("exif", [b"Exif\0\0not a tiff header", b"Exif\0\0II*\0"])
+    def test_unreadable_exif_returns_none(self, tmp_path, exif):
+        """A valid PNG whose EXIF block cannot be parsed has no GPS."""
+        path = tmp_path / "corrupt.png"
+        Image.new("RGB", (8, 8), "white").save(path, exif=exif)
+
+        assert location_extractor.extract_gps_from_image(str(path)) is None
+
+    def test_unreadable_exif_in_jpeg_with_dpi_returns_none(self, tmp_path):
+        """With a DPI in the header, Pillow does not hide the EXIF error on open."""
+        path = tmp_path / "corrupt.jpg"
+        Image.new("RGB", (8, 8), "white").save(
+            path, exif=b"Exif\0\0not a tiff header", dpi=(72, 72)
+        )
+
+        assert location_extractor.extract_gps_from_image(str(path)) is None
+
     def test_no_gps_returns_none(self, tmp_path):
         """Photo with EXIF but no GPS block returns None."""
         result = location_extractor.extract_gps_from_image(

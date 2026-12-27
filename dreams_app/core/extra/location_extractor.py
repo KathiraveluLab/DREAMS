@@ -9,6 +9,7 @@ Pipeline:
 """
 
 import logging
+import struct
 import threading
 import time
 from datetime import datetime, timezone
@@ -144,7 +145,10 @@ def extract_gps_from_image(image_path: str) -> Optional[Dict[str, Any]]:
                 result["timestamp"] = timestamp
             return result
 
-    except (AttributeError, KeyError, IndexError, TypeError, ValueError, IOError) as exc:
+    except (
+        AttributeError, KeyError, IndexError, TypeError, ValueError, IOError,
+        SyntaxError, struct.error,  # raised by Pillow for unreadable EXIF
+    ) as exc:
         logger.error("Failed to extract GPS from '%s': %s", image_path, exc)
         return None
 
