@@ -47,10 +47,13 @@ def test_captioning_loads_local_photo_upright(sideways_photo):
 def test_captioning_loads_remote_photo_upright(sideways_photo):
     with open(sideways_photo, "rb") as f:
         response = _response(f.read())
-    with patch.object(image_captioning.requests, "get", return_value=response):
+    with patch.object(
+        image_captioning.requests, "get", return_value=response
+    ) as mock_get:
         img = image_captioning.load_image("https://example.org/photo.png")
     _assert_upright(img)
     assert response.raw.closed
+    assert mock_get.call_args.kwargs["timeout"] == 10
 
 
 def test_remote_response_is_closed_when_image_is_invalid():

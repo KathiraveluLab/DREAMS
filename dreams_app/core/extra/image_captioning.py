@@ -22,7 +22,7 @@ _blip_model_lock = threading.Lock()
 
 def load_image(path_or_url):
     if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
-        with requests.get(path_or_url, stream=True) as response:
+        with requests.get(path_or_url, stream=True, timeout=10) as response:
             return open_upright(response.raw)
     elif os.path.isfile(path_or_url):
         return open_upright(path_or_url)
