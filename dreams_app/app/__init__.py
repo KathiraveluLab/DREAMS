@@ -5,6 +5,7 @@ from flask_login import LoginManager
 from dreams_app.core.config import PipelineConfig
 from dreams_app.core.pipeline import DreamsPipeline
 from .models import User
+from bson.errors import InvalidId
 from bson.objectid import ObjectId
 from data_integrity.validator import validate_dependencies
 
@@ -78,11 +79,17 @@ def create_app(test_config=None):
     @login_manager.user_loader
     def load_user(user_id):
         """Checks if user is logged-in on every page load."""
-        if user_id is not None:
-            # Query the user by their MongoDB _id
-            user_data = app.mongo.users.find_one({'_id': ObjectId(user_id)})
-            if user_data:
-                return User(user_data)
+        if not user_id:
+            return None
+        try:
+            object_id = ObjectId(user_id)
+        except (InvalidId, TypeError):
+            return None
+
+        # Query the user by their MongoDB _id
+        user_data = app.mongo.users.find_one({'_id': object_id})
+        if user_data:
+            return User(user_data)
         return None
 
     from .auth import bp as auth_bp
