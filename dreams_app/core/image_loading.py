@@ -13,6 +13,7 @@ def open_upright(source) -> Image.Image:
     returned as stored.
     """
     with Image.open(source) as img:
+        img.load()  # raise decode errors here, not inside the EXIF handling
         try:
             return ImageOps.exif_transpose(img).convert("RGB")
         except Exception as e:
