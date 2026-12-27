@@ -12,6 +12,7 @@ The results are stored in MongoDB and can be accessed via the project dashboard.
         - **negative_keywords**  List of ketwords from Negative Experiecne
 
 - Processing:
+        - If the participant has no keywords yet, the dashboard does not call the module.
         - The module sends the keywords to **Gemini** with a qualitative sociology prompt.
         - Gemini generates 2–3 overarching themes for each cluster with short, empathetic meanings.
         - The response is parsed, validated, and stored in the thematic_analysis collection in MongoDB.

@@ -2,260 +2,158 @@
 
 ## Overview
 
-A new module for DREAMS that analyzes **multi-dimensional location proximity** to understand how semantically similar places influence emotional patterns in recovery journeys.
+The location-proximity modules in DREAMS analyze **multi-dimensional location proximity** to understand how semantically similar places relate to emotional patterns in recovery journeys.
 
-**Key Innovation**: Goes beyond GPS coordinates to consider categorical, linguistic, and cultural dimensions of location similarity.
-
----
-
-## Module Location
-
-```
-DREAMS/location_proximity/
-├── __init__.py
-├── location_extractor.py          # Extract GPS + reverse geocode + semantic embedding
-├── proximity_calculator.py        # Multi-dimensional proximity
-├── emotion_location_mapper.py     # Emotion-location patterns
-├── semantic_clustering.py         # Cluster similar places
-├── demo.py                        # Demonstration script
-├── test_proximity.py              # Test suite
-├── requirements.txt               # Dependencies
-├── README.md                      # Module documentation
-└── RESEARCH.md                    # Research foundation
-```
+**Key Innovation**: Goes beyond GPS coordinates to consider categorical, linguistic, cultural, and CHIME place-emotion dimensions of location similarity.
 
 ---
 
-## Quick Demo
+## Implemented Module Locations
+
+```text
+DREAMS/
+├── dreams_app/
+│   ├── location_proximity.py                     # Haversine distance & BFS coordinate clustering
+│   ├── core/extra/
+│   │   ├── location_extractor.py                 # EXIF GPS + OSM Nominatim + MiniLM embedding
+│   │   ├── proximity_calculator.py               # Multi-dimensional proximity & DBSCAN clustering
+│   │   ├── place_emotion_signature.py            # CHIME Place-Emotion Signatures & recovery anchors
+│   │   ├── proximity_trajectory.py               # OLS place-type trend slopes
+│   │   └── location_analysis.py                  # Privacy-conscious place-type trend summaries
+│   └── core/graph/
+│       └── place_narrative_bridge.py             # Edge-weight blending with CHIME place proximity
+├── scripts/
+│   └── reproduce_paper_metrics.py                # Reproduces Table 1, DBSCAN, and Table 2 metrics
+└── tests/
+    ├── data/
+    │   ├── locations.json                        # 23 Anchorage benchmark locations
+    │   ├── sentiments.json                       # Sample location-sentiment records
+    │   └── expected_results.json                 # Reference expectations
+    ├── test_location_proximity.py
+    ├── test_proximity_calculator.py
+    ├── test_place_emotion_signature.py
+    ├── test_proximity_trajectory.py
+    ├── test_location_enrichment.py
+    └── test_location_analysis.py
+```
+
+---
+
+## Reproducing Paper Metrics
+
+Run from the repository root:
 
 ```bash
-cd location_proximity
-pip install -r requirements.txt
-python demo.py
+python scripts/reproduce_paper_metrics.py
 ```
 
-**Output**:
-```
-DEMO 1: Multi-Dimensional Proximity Calculation
-================================================================
-St. Mary's Church ↔ Holy Trinity Church : 0.850
-Alaska Native Medical Center ↔ Providence Hospital : 0.725
+**Verified Output (Table 1, `d_max = 500 km`, default weights `alpha=0.3, beta=0.4, gamma=0.15, delta=0.15`)**:
 
-✓ Notice: Two churches have high proximity despite different locations
-✓ Notice: Two hospitals cluster together semantically
+```text
+St. Mary's Catholic Church         vs. Holy Trinity Orthodox Cathedral  : geo=0.998, comp=0.879 (0.38 km)
+Alaska Native Medical Center       vs. Providence Alaska Medical Center : geo=0.984, comp=0.875 (2.61 km)
+St. Mary's Catholic Church         vs. Alaska Native Medical Center     : geo=0.980, comp=0.444 (3.38 km; 0.294 if linguistic tags differ)
 ```
+
+Across all 23 benchmark locations in `tests/data/locations.json`, `cluster_places_dbscan(eps=0.4, min_samples=2)` partitions the 18 multi-instance sites into **7 semantic clusters** (parks, hospitals, churches, restaurants, schools, museums, cafes) and marks the **5 singleton place types** (library, theater, gym, pharmacy, bank) as noise (`-1`).
 
 ---
 
 ## Key Features
 
-### 1. Multi-Dimensional Proximity
+### 1. Multi-Dimensional Proximity (`proximity_calculator.py`)
 Calculates location similarity using:
-- **Geographic**: Physical distance (Haversine)
-- **Categorical**: Place type (church ↔ church)
-- **Linguistic**: Language context
-- **Cultural**: Shared cultural tags
+- **Geographic**: Physical distance via Haversine exponential decay (`d_max = 500 km`)
+- **Categorical**: Place type relationships (`1.0` identical, `0.5` related such as hospital/clinic, `0.0` unrelated)
+- **Linguistic**: Exact normalized language match (`1.0` match, `0.0` otherwise)
+- **Cultural**: Jaccard similarity over cultural attribute tags
+- **Dynamic renormalization**: Missing dimensions are excluded and weights are renormalized over known dimensions.
 
-### 2. Emotion-Location Mapping
-- Track emotional patterns at specific locations
-- Identify "emotional hotspots" (places with consistent emotions)
-- Compare emotions across place categories
-- Temporal emotion trends at locations
+### 2. Place-Emotion Signatures & Recovery Anchors (`place_emotion_signature.py`)
+- Aggregates per-visit 5-dimensional CHIME vectors and RMS volatility
+- Computes cosine affective similarity between place categories (`chime_proximity`)
+- Ranks stable recovery anchor environments across target dimensions (default: `Hope`, `Connectedness`; `min_visits = 2`, `threshold = 0.6`)
 
-### 3. Semantic Clustering
-- Group semantically similar places
-- Analyze emotional patterns within clusters
-- Discover cross-location patterns
-- DBSCAN-based clustering (no predefined cluster count)
-
----
-
-## Research Questions Addressed
-
-1. **Do semantically similar places evoke similar emotions?**
-   - Compare two different churches vs. church and hospital
-
-2. **Is categorical proximity more predictive than geographic proximity?**
-   - Correlation analysis between proximity dimensions and emotions
-
-3. **Do certain place types consistently associate with specific emotions?**
-   - Statistical analysis across place categories
-
-4. **How do place-emotion associations evolve during recovery?**
-   - Temporal analysis of location patterns
+### 3. Semantic Clustering & Longitudinal Trajectories
+- Coordinate-based BFS connected-component clustering (`dreams_app/location_proximity.py`)
+- Precomputed-distance DBSCAN clustering (`cluster_places_dbscan`) without requiring a predefined cluster count
+- OLS linear trend slopes across ordered distinct visit timestamps (`proximity_trajectory.py`, `TREND_THRESHOLD = 0.01`)
+- Composable place-emotion edge-weight blending for Temporal Narrative Graphs (`place_narrative_bridge.py`, default `place_weight = 0.3`)
 
 ---
 
-## Example Use Cases
+## Example Usage
 
-### Use Case 1: Categorical Analysis
-**Question**: Do all churches evoke positive emotions, or just specific ones?
-
+### Composite Proximity & DBSCAN Clustering
 ```python
-from location_proximity.emotion_location_mapper import EmotionLocationMapper
-
-mapper = EmotionLocationMapper()
-# Add data...
-
-# Compare specific church vs. all churches
-church_a_profile = mapper.get_location_sentiment_profile("church_a")
-all_churches = mapper.compare_place_types()["church"]
-```
-
-### Use Case 2: Cross-Location Patterns
-**Question**: Do Portuguese restaurants evoke similar emotions despite different locations?
-
-```python
-from location_proximity.semantic_clustering import find_similar_place_patterns
-
-patterns = find_similar_place_patterns(
-    places=portuguese_restaurants,
-    emotion_mapper=mapper,
-    proximity_threshold=0.6
+from dreams_app.core.extra.proximity_calculator import (
+    composite_proximity,
+    cluster_places_dbscan,
 )
+
+score = composite_proximity(place_a, place_b)
+labels = cluster_places_dbscan(places, eps=0.4, min_samples=2)
 ```
 
-### Use Case 3: Recovery Journey Mapping
-**Question**: How does a person's emotional relationship with healthcare facilities change over time?
-
+### CHIME Place-Emotion Signatures & Anchors
 ```python
-hospitals = [p for p in places if p['type'] == 'hospital']
-for hospital in hospitals:
-    trend = mapper.temporal_emotion_trend(hospital['id'])
-    # Analyze trend...
+from dreams_app.core.extra.place_emotion_signature import (
+    build_place_signature,
+    chime_proximity,
+    detect_recovery_anchors,
+)
+
+park_sig = build_place_signature("park", park_chime_scores)
+anchors = detect_recovery_anchors({"park": park_sig}, min_visits=2, threshold=0.6)
+```
+
+### Place-Narrative Graph Bridge
+```python
+from dreams_app.core.graph.place_narrative_bridge import (
+    enrich_narrative_edges_with_place_proximity,
+)
+
+bridged_graph = enrich_narrative_edges_with_place_proximity(
+    graph, episode_place_signatures, place_weight=0.3
+)
 ```
 
 ---
 
 ## Integration with DREAMS
 
-### Extend Post Schema
+### Asynchronous Upload Enrichment (`dreams_app/app/ingestion/routes.py`)
 ```python
-# Already integrated in dreams_app/app/ingestion/routes.py
-from ..utils.location_extractor import extract_gps_from_image, enrich_location
+from dreams_app.core.extra.location_extractor import (
+    extract_gps_from_image,
+    enrich_location,
+)
 
 gps_data = extract_gps_from_image(image_path)
-if gps_data:
-    enrichment = enrich_location(gps_data['lat'], gps_data['lon'], model=model)
-    if enrichment:
-        gps_data.update(enrichment)
-# gps_data now contains: lat, lon, timestamp, display_name,
-# place_category, place_type, address, location_text, location_embedding
+# Enriched asynchronously via OSM Nominatim (1.1 s lock, 10,000-entry LRU cache)
+# and encoded with all-MiniLM-L6-v2 into ChromaDB layer_2_semantic.
 ```
 
-### Add Dashboard Route
-```python
-# Add to dreams_app/app/dashboard/main.py
-@bp.route('/location_analysis/<user_id>')
-def location_analysis(user_id):
-    # Use EmotionLocationMapper to analyze patterns
-    # Render visualization
-```
-
----
-
-## Metrics & Validation
-
-### Clustering Quality
-- Silhouette score
-- Davies-Bouldin index
-
-### Emotion Prediction
-- Accuracy of predicting emotion from place type
-- Precision/Recall for hotspot identification
-
-### Statistical Significance
-- Chi-square tests for sentiment distributions
-- ANOVA across place types
-- Effect size calculations
-
----
-
-## Research Contribution
-
-**Novel Contribution**: First formalization of multi-dimensional location proximity for emotion analysis in recovery journeys.
-
-**Potential Publications**:
-1. "Beyond GPS: Multi-Dimensional Location Proximity in Emotional Recovery Analysis"
-2. "Semantic Place Similarity and Emotional Patterns in Digitized Memories"
-3. "Affective Geography of Recovery: A Computational Approach"
-
----
-
-## Dependencies
-
-```
-Pillow>=10.0.0          # Image EXIF extraction
-numpy>=1.24.0           # Numerical computations
-scikit-learn>=1.3.0     # Clustering algorithms
-```
+### Dashboard Route (`dreams_app/app/dashboard/main.py`)
+- Route: `GET /user/<target>/location_analysis`
+- Uses `dreams_app.core.extra.location_analysis.build_location_trend_summaries` to render aggregated, coordinate-free place-type CHIME summaries and trends.
 
 ---
 
 ## Testing
 
 ```bash
-cd location_proximity
-pytest test_proximity.py -v
+pytest tests/test_location_proximity.py tests/test_proximity_calculator.py tests/test_place_emotion_signature.py tests/test_proximity_trajectory.py tests/test_location_enrichment.py tests/test_location_analysis.py -v
 ```
 
-**Test Coverage**:
-- Geographic distance calculation
-- Proximity metrics (all dimensions)
-- Emotion-location mapping
-- Clustering functionality
-- Edge cases and error handling
+---
+
+## Research Documentation
+
+- [location_proximity/README.md](location_proximity/README.md)
+- [location_proximity/RESEARCH.md](location_proximity/RESEARCH.md)
 
 ---
 
-## Future Enhancements
-
-### Phase 1 (Current)
-- [x] Multi-dimensional proximity calculation
-- [x] Emotion-location mapping
-- [x] Semantic clustering
-- [x] Demo and tests
-
-### Phase 2 (Next)
-- [ ] Google Places API integration
-- [ ] Automated place type detection
-- [ ] Interactive map visualization (Folium)
-- [ ] Real-time clustering
-
-### Phase 3 (Future)
-- [ ] Image-based place recognition (CNN)
-- [ ] Temporal-spatial modeling
-- [ ] Cross-user analysis
-- [ ] Causal inference methods
-
----
-
-## Contributing
-
-This module was developed as part of GSoC 2026 project:
-> "Understanding proximity in locations and emotions through digitized memories"
-
-**Mentors**: Jihye Kwon, Pradeeban Kathiravelu  
-**Institution**: University of Alaska Fairbanks
-
-Contributions welcome! See [location_proximity/README.md](location_proximity/README.md) for details.
-
----
-
-## Contact
-
-- **Project**: https://github.com/KathiraveluLab/DREAMS
-- **Discussions**: https://github.com/KathiraveluLab/DREAMS/discussions
-- **Mentors**: jkwon2@alaska.edu, pkathiravelu@alaska.edu
-
----
-
-## License
-
-Same as DREAMS project (see [LICENSE](LICENSE))
-
----
-
-**Status**: ✅ Ready for integration and testing  
-**Version**: 0.1.0  
-**Last Updated**: 2024
+**Project**: https://github.com/KathiraveluLab/DREAMS  
+**Mentors**: Jihye Kwon, Pradeeban Kathiravelu

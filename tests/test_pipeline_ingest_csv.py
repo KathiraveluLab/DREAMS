@@ -1,4 +1,4 @@
-"""Tests for DreamsPipeline.ingest_csv with blank cells."""
+"""Tests for DreamsPipeline.ingest_csv with blank cells and numeric-looking IDs."""
 
 from unittest.mock import patch
 
@@ -53,3 +53,17 @@ def test_a_real_caption_is_unchanged(tmp_path):
     )
 
     assert seen == [("u1", "a.jpg", "hello there", "2026-01-01T10:00:00")]
+
+
+@pytest.mark.parametrize("extra_row", ["", ",c.jpg,missing user\n"])
+def test_numeric_user_ids_keep_leading_zeros(tmp_path, extra_row):
+    seen, db = _ingest(
+        tmp_path,
+        "user_id,image_path,caption\n"
+        "001,a.jpg,first\n"
+        "1,b.jpg,second\n" + extra_row,
+    )
+
+    assert [row[0] for row in seen] == ["001", "1"]
+    stored_ids = [call.kwargs["user_id"] for call in db.insert_post.call_args_list]
+    assert stored_ids == ["001", "1"]

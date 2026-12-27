@@ -13,48 +13,11 @@ The unit tests in ``test_graph_analysis.py`` are the primary quality gate for th
 analysis logic itself and have zero external dependencies.
 """
 
-import sys
-import types
 import pytest
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
-
-class _StubModule(types.ModuleType):
-    """Module stub that returns MagicMock for any attribute access.
-
-    This allows ``from heavy_lib import SomeClass`` to succeed without
-    the actual library installed.
-    """
-
-    def __getattr__(self, name: str):
-        return MagicMock()
-
-
-def _ensure_stub_modules():
-    """Inject lightweight stubs for heavy dependencies that are not
-    installed in the current environment.  Only truly-missing modules
-    are stubbed — installed ones are left untouched."""
-    import importlib
-    candidates = [
-        'hdbscan', 'setfit', 'wordcloud',
-        'torch', 'transformers', 'sentence_transformers',
-        'spacy', 'scipy', 'scipy.special',
-        'google.genai', 'google.genai.types',
-        'PIL', 'PIL.Image', 'PIL.ExifTags',
-    ]
-    for name in candidates:
-        if name in sys.modules:
-            continue
-        try:
-            importlib.import_module(name)
-        except (ImportError, ModuleNotFoundError):
-            sys.modules[name] = _StubModule(name)
-
-
-_ensure_stub_modules()
-
-from dreams_app.app import create_app  # noqa: E402  (after stubs)
+from dreams_app.app import create_app
 
 
 # ---------------------------------------------------------------------------

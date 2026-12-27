@@ -205,12 +205,20 @@
             <div class="col-md-6 mb-4" style="border-right: 3px solid #333;">
                 <h2 class="section-title">What Makes Them Smile?</h2>
                 <p class="section-description">These are the most common words in positive moments.</p>
+                {% if positive_wordcloud_url %}
                 <img src="data:image/png;base64,{{ positive_wordcloud_url }}" alt="Positive Word Cloud" class="img-fluid">
+                {% else %}
+                <p class="section-description">Not enough words to show yet.</p>
+                {% endif %}
             </div>
             <div class="col-md-6 mb-4">
                 <h2 class="section-title">What’s Been Difficult?</h2>
                 <p class="section-description">These are the words often found in negative or hard moments.</p>
+                {% if negative_wordcloud_url %}
                 <img src="data:image/png;base64,{{ negative_wordcloud_url }}" alt="Negative Word Cloud" class="img-fluid">
+                {% else %}
+                <p class="section-description">Not enough words to show yet.</p>
+                {% endif %}
             </div>
         </div>
     </section>
@@ -233,6 +241,8 @@
                     </div>
                 </div>
             </div>
+            {% else %}
+            <p class="section-description">No themes to show yet.</p>
             {% endfor %}
         </div>
     </section>
@@ -255,6 +265,8 @@
                     </div>
                 </div>
             </div>
+            {% else %}
+            <p class="section-description">No themes to show yet.</p>
             {% endfor %}
             <div class="text-end my-3">
                 <button class="btn btn-outline-primary" onclick="refreshThematic()">🔄 Refresh Thematic Analysis</button>
@@ -278,7 +290,7 @@
                 <div class="mt-4 p-3 border rounded border-secondary bg-secondary bg-opacity-10">
                     <div class="d-flex align-items-center mb-3">
                         <span class="text-light me-2">AI Classification:</span>
-                        {% set chime_label = latest_post.get('chime_analysis', {}).get('label', 'None') %}
+                        {% set chime_label = (latest_post.get('chime_analysis') or {}).get('label') or 'None' %}
                         {% set current_label = latest_post.corrected_label if latest_post.corrected_label else chime_label %}
                         <span class="badge bg-info text-dark fs-5">
                             {{ current_label }}
