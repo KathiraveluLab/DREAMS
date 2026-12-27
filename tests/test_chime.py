@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch, MagicMock
+import pytest
 from dreams_app.core.chime_classifier import chime_score_map
 from dreams_app.core.sentiment import SentimentAnalyzer
 
@@ -63,7 +64,25 @@ class TestChimeAnalysis(unittest.TestCase):
         self.assertEqual(result['label'], 'Uncategorized')
         self.assertEqual(result['score'], 0.0)
 
+    @patch('dreams_app.core.sentiment.pipeline')
+    def test_chime_cuts_long_captions(self, mock_pipeline):
+        self.analyzer.analyze_chime("I feel hopeful.")
 
+        classifier = mock_pipeline.return_value
+        self.assertTrue(classifier.call_args.kwargs['truncation'])
+
+    def test_sentiment_cuts_long_captions(self):
+        torch = pytest.importorskip("torch")
+        tokenizer = MagicMock(return_value={})
+        config = MagicMock(id2label={0: 'negative', 1: 'neutral', 2: 'positive'})
+        model = MagicMock()
+        model.return_value.logits = torch.tensor([[0.1, 0.2, 0.7]])
+
+        with patch.object(self.analyzer, 'get_sentiment_models', return_value=(tokenizer, config, model)):
+            self.analyzer.get_sentiment("I feel hopeful.")
+
+        self.assertTrue(tokenizer.call_args.kwargs['truncation'])
+        self.assertEqual(tokenizer.call_args.kwargs['max_length'], 512)
 
 class TestChimeScoreMap(unittest.TestCase):
 
