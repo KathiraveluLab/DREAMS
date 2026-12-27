@@ -43,7 +43,7 @@ VALID_CHIME_LABELS = {'Connectedness', 'Hope', 'Identity', 'Meaning', 'Empowerme
 MAX_CORRECTIONS_PER_HOUR = 10
 
 def generate_wordcloud_b64(keywords, colormap):
-    """Refactor: Helper to generate base64 encoded word cloud image."""
+    """Return a base64-encoded PNG or None if no word cloud is available."""
     if not keywords or WordCloud is None:
         return None
 
@@ -52,7 +52,12 @@ def generate_wordcloud_b64(keywords, colormap):
         height=400, 
         background_color='#121212', 
         colormap=colormap
-    ).generate(' '.join(keywords))
+    )
+    # WordCloud can filter out every keyword and cannot draw an empty cloud.
+    frequencies = wordcloud.process_text(' '.join(keywords))
+    if not frequencies:
+        return None
+    wordcloud.generate_from_frequencies(frequencies)
     
     buf = io.BytesIO()
     wordcloud.to_image().save(buf, 'png')
