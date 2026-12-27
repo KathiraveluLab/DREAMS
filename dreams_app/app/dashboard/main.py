@@ -4,6 +4,8 @@ from . import bp
 import io
 import base64
 import threading
+import unicodedata
+from collections import Counter
 from flask_login import login_required, current_user
 from flask import jsonify
 import datetime
@@ -19,6 +21,7 @@ try:
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    from matplotlib.font_manager import get_font
     import numpy as np
     import pandas as pd
 except ImportError:  # pragma: no cover - optional in lightweight environments
@@ -42,6 +45,9 @@ VALID_CHIME_LABELS = {'Connectedness', 'Hope', 'Identity', 'Meaning', 'Empowerme
 # Security: Rate limiting configuration
 MAX_CORRECTIONS_PER_HOUR = 10
 
+# Keeps the page short when there are many different keywords
+MAX_TEXT_KEYWORDS = 50
+
 def generate_wordcloud_b64(keywords, colormap):
     """Return a base64-encoded PNG or None if no word cloud is available."""
     if not keywords or WordCloud is None:
@@ -54,7 +60,7 @@ def generate_wordcloud_b64(keywords, colormap):
         colormap=colormap
     )
     # WordCloud can filter out every keyword and cannot draw an empty cloud.
-    frequencies = wordcloud.process_text(' '.join(keywords))
+    frequencies = wordcloud.process_text(unicodedata.normalize('NFC', ' '.join(keywords)))
     if not frequencies:
         return None
     wordcloud.generate_from_frequencies(frequencies)
@@ -65,6 +71,44 @@ def generate_wordcloud_b64(keywords, colormap):
     data = base64.b64encode(buf.read()).decode('utf-8')
     buf.close()
     return data
+
+def text_word_cloud(keywords, colormap):
+    """Return keywords to show as page text, or an empty list if the image can show them.
+
+    The image has one font and cuts words at combining marks, so it can't show every
+    language. The browser can, so it gets each keyword whole when the image can't.
+    """
+    if WordCloud is None:
+        return []
+
+    keywords = [' '.join(unicodedata.normalize('NFC', keyword).split()) for keyword in keywords]
+    text = ' '.join(keywords)
+    wordcloud = WordCloud()
+    in_font = get_font(wordcloud.font_path).get_charmap()
+    has_missing_letters = any(
+        ord(char) not in in_font for word in wordcloud.process_text(text) for char in word)
+    # The image cuts a word where a letter is followed by a mark or an invisible joiner.
+    has_cut_words = any(
+        char.isalpha() and unicodedata.category(after) in ('Mn', 'Mc', 'Me', 'Cf')
+        for char, after in zip(text, text[1:]))
+    if not (has_missing_letters or has_cut_words):
+        return []
+
+    # Like the image, leave out numbers, emoji and punctuation on their own.
+    counts = Counter(
+        keyword for keyword in keywords
+        if any(char.isalnum() for char in keyword) and not keyword.isdigit()
+    ).most_common(MAX_TEXT_KEYWORDS)
+    colors = matplotlib.colormaps[colormap]
+    return [
+        {
+            'text': keyword,
+            'size': round(1 + 1.2 * count / counts[0][1], 2),
+            # The middle of the colormap is easy to read on the dark page.
+            'color': matplotlib.colors.to_hex(colors(0.2 + 0.4 * i / len(counts))),
+        }
+        for i, (keyword, count) in enumerate(counts)
+    ]
 
 @bp.route('/', methods =['GET'])
 @login_required
@@ -236,9 +280,13 @@ def profile(target):
     else:
         thematics = thematics_data["data"]
 
+    # Keywords that the image can't show are shown as page text
+    positive_words = text_word_cloud(positive_keywords, 'GnBu')
+    negative_words = text_word_cloud(negative_keywords, 'OrRd')
+
     # Generate word clouds using helper function
-    wordcloud_positive_data = generate_wordcloud_b64(positive_keywords, 'GnBu')
-    wordcloud_negative_data = generate_wordcloud_b64(negative_keywords, 'OrRd')
+    wordcloud_positive_data = None if positive_words else generate_wordcloud_b64(positive_keywords, 'GnBu')
+    wordcloud_negative_data = None if negative_words else generate_wordcloud_b64(negative_keywords, 'OrRd')
 
     # Sort posts to get the latest one
     # The user_posts list is already sorted by timestamp ascending. The latest post is the last one.
@@ -250,6 +298,8 @@ def profile(target):
         chime_plot_url=chime_plot_data, 
         positive_wordcloud_url=wordcloud_positive_data, 
         negative_wordcloud_url=wordcloud_negative_data, 
+        positive_words=positive_words,
+        negative_words=negative_words,
         thematics=thematics,
         user_id=str(target_user_id),
         latest_post=latest_post  # Pass only the latest post for feedback
