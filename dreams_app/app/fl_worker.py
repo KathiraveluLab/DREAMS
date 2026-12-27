@@ -169,14 +169,13 @@ def run_federated_round(app=None):
             logger.info(f"Successfully claimed {len(pending_posts)} documents for training.")
 
             # Prepare Data
-            # We need to fetch the configuration to know the label map
-            try:
-                config = AutoConfig.from_pretrained(BASE_MODEL_ID)
-                label2id = config.label2id
-            except Exception as e:
-                # Fallback if config fetch fails
-                logger.warning(f"Could not load config from HuggingFace: {e}. Using fallback label map.")
-                label2id = {"Connectedness": 0, "Hope": 1, "Identity": 2, "Meaning": 3, "Empowerment": 4}
+            # The label ids must come from the model that will be trained. If its config
+            # cannot be read, the error handler below returns the claimed posts to the queue.
+            if os.path.exists(PRODUCTION_MODEL_DIR):
+                load_path = PRODUCTION_MODEL_DIR
+            else:
+                load_path = BASE_MODEL_ID
+            label2id = AutoConfig.from_pretrained(load_path).label2id
 
             training_data = [] # List of (text, label_idx)
             valid_ids = []
@@ -212,13 +211,7 @@ def run_federated_round(app=None):
             logger.info(f"Starting Training Round with {len(training_data)} samples.")
 
             # 2. Load Model (CONTINUOUS LEARNING)
-            if os.path.exists(PRODUCTION_MODEL_DIR):
-                logger.info(f"Loading existing Production Model from {PRODUCTION_MODEL_DIR}...")
-                load_path = PRODUCTION_MODEL_DIR
-            else:
-                logger.info("First run: Loading Base Model from Hugging Face...")
-                load_path = BASE_MODEL_ID
-
+            logger.info(f"Loading model to train from {load_path}...")
             tokenizer = AutoTokenizer.from_pretrained(load_path)
             model = AutoModelForSequenceClassification.from_pretrained(load_path, num_labels=len(label2id))
 
