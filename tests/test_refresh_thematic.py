@@ -51,7 +51,9 @@ def test_refresh_thematic_success_reports_success(client, mock_mongo):
 
 def test_refresh_thematic_generate_failure_reports_failure(client, mock_mongo):
     _log_in(client, mock_mongo)
-    mock_mongo.__getitem__.return_value.find_one.return_value = None
+    mock_mongo.__getitem__.return_value.find_one.return_value = {
+        'positive_keywords': [{'keyword': 'garden'}],
+    }
 
     with patch(GENERATE, side_effect=RuntimeError('llm down')):
         response = _refresh(client)
