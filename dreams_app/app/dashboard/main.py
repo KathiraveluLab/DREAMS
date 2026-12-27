@@ -173,10 +173,11 @@ def profile(target):
     for post in user_posts:
         # Prioritize user correction if available
         label_to_use = post.get('corrected_label')
-        if not label_to_use and post.get('chime_analysis'):
-            label_to_use = post['chime_analysis'].get('label', '')
-            
-        if label_to_use:
+        if not isinstance(label_to_use, str) or not label_to_use:
+            chime_analysis = post.get('chime_analysis')
+            label_to_use = chime_analysis.get('label', '') if isinstance(chime_analysis, dict) else ''
+
+        if isinstance(label_to_use, str) and label_to_use:
             original_key = chime_lookup.get(label_to_use.lower())
             if original_key:
                 chime_counts[original_key] += 1
