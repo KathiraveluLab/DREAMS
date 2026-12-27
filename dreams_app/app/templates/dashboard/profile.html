@@ -52,6 +52,16 @@
         object-fit: contain;
     }
 
+    .word-cloud {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 0.25rem 1.25rem;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
     .btn-outline-primary {
         border-color: #90caf9;
         color: #90caf9;
@@ -205,7 +215,13 @@
             <div class="col-md-6 mb-4" style="border-right: 3px solid #333;">
                 <h2 class="section-title">What Makes Them Smile?</h2>
                 <p class="section-description">These are the most common words in positive moments.</p>
-                {% if positive_wordcloud_url %}
+                {% if positive_words %}
+                <div class="word-cloud">
+                    {% for word in positive_words %}
+                    <span dir="auto" style="font-size: {{ word.size }}rem; color: {{ word.color }};">{{ word.text }}</span>
+                    {% endfor %}
+                </div>
+                {% elif positive_wordcloud_url %}
                 <img src="data:image/png;base64,{{ positive_wordcloud_url }}" alt="Positive Word Cloud" class="img-fluid">
                 {% else %}
                 <p class="section-description">Not enough words to show yet.</p>
@@ -214,7 +230,13 @@
             <div class="col-md-6 mb-4">
                 <h2 class="section-title">What’s Been Difficult?</h2>
                 <p class="section-description">These are the words often found in negative or hard moments.</p>
-                {% if negative_wordcloud_url %}
+                {% if negative_words %}
+                <div class="word-cloud">
+                    {% for word in negative_words %}
+                    <span dir="auto" style="font-size: {{ word.size }}rem; color: {{ word.color }};">{{ word.text }}</span>
+                    {% endfor %}
+                </div>
+                {% elif negative_wordcloud_url %}
                 <img src="data:image/png;base64,{{ negative_wordcloud_url }}" alt="Negative Word Cloud" class="img-fluid">
                 {% else %}
                 <p class="section-description">Not enough words to show yet.</p>
