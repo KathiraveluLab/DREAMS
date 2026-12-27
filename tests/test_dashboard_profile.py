@@ -73,3 +73,16 @@ def test_profile_counts_posts_without_sentiment_as_neutral(client, mock_mongo, m
     assert response.status_code == 200
     assert 'Sentiment: neutral' in response.get_data(as_text=True)
 
+
+def test_profile_renders_when_latest_post_has_none_chime_analysis(
+    client, mock_mongo, monkeypatch
+):
+    import re
+
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
+        _post(1, sentiment={'label': 'positive', 'score': 0.9}, chime_analysis=None),
+    ])
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert re.search(r'<span class="badge bg-info[^>]*>\s*None\s*</span>', html)
