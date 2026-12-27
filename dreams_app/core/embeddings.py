@@ -1,6 +1,7 @@
 import logging
 import threading
-from PIL import Image
+
+from dreams_app.core.image_loading import open_upright
 
 try:
     from sentence_transformers import SentenceTransformer
@@ -51,8 +52,7 @@ def get_image_embedding(image_path: str, model_id: str):
     """Generates dense vectors for vision inputs using CLIP/ViT."""
     try:
         model = _get_image_model(model_id)
-        with Image.open(image_path) as img:
-            return model.encode(img).tolist()
+        return model.encode(open_upright(image_path)).tolist()
     except Exception as e:
         logger.error(f"Failed to generate CLIP embedding for {image_path}: {e}")
         return None
