@@ -24,7 +24,7 @@ def _install_transformers(monkeypatch, factory):
 
 
 def _joy_pipeline(*args, **kwargs):
-    return lambda text: [[{"label": "joy", "score": 0.9}, {"label": "sadness", "score": 0.1}]]
+    return lambda text, **options: [[{"label": "joy", "score": 0.9}, {"label": "sadness", "score": 0.1}]]
 
 
 # --- a failed model load is retried ---------------------------------------------------------
@@ -90,6 +90,30 @@ def test_loaded_model_is_kept(monkeypatch):
     ts.analyze_text_sentiment("two")
 
     assert len(attempts) == 1
+
+
+# --- long captions are read to the end -------------------------------------------------------
+
+
+def test_model_gets_the_end_of_a_long_caption(monkeypatch):
+    calls = []
+
+    def factory(*args, **kwargs):
+        def classify(text, **options):
+            calls.append((text, options))
+            return [[{"label": "sadness", "score": 0.9}, {"label": "joy", "score": 0.1}]]
+
+        return classify
+
+    _install_transformers(monkeypatch, factory)
+    caption = "We walked by the river. " * 25 + "Then I lost my brother."
+
+    ts.analyze_text_sentiment(caption)
+
+    text, options = calls[0]
+    assert text.endswith("Then I lost my brother.")
+    # Longer text still has to be cut at the model's token limit
+    assert options == {"truncation": True, "max_length": 512}
 
 
 # --- the keyword fallback sees words next to punctuation -------------------------------------
