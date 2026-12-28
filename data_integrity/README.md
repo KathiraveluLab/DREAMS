@@ -88,6 +88,7 @@ Each validator is independent and returns a list of `ValidationIssue` objects. T
 ### Path Validation
 - Checks that all referenced media files exist
 - Supports common field names: `image`, `audio`, `video`, `media`, etc.
+- A field can hold one path or a list of paths (for example `"media": ["a.jpg", "b.mp4"]`)
 - Uses pathlib for cross-platform compatibility
 - Resolves paths relative to `--base-dir`
 

@@ -122,6 +122,13 @@ def _extract_media_paths(data: dict, parent_key: str = "") -> List[Dict[str, str
             
             # Recurse into nested structures
             elif isinstance(value, (dict, list)):
+                # A media field can also list several files
+                if key.lower() in media_fields and isinstance(value, list):
+                    paths.extend(
+                        {"path": item, "location": f"{location}[{idx}]"}
+                        for idx, item in enumerate(value)
+                        if isinstance(item, str)
+                    )
                 paths.extend(_extract_media_paths(value, location))
     
     elif isinstance(data, list):
