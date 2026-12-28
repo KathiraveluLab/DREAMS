@@ -10,9 +10,9 @@ from dreams_app.core.extra.place_emotion_signature import (
     get_dominant_chime_dimension,
 )
 from dreams_app.core.extra.proximity_trajectory import (
+    TREND_THRESHOLD,
     PlaceVisit,
     build_place_trajectories,
-    summarize_trajectories,
 )
 
 
@@ -25,6 +25,31 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
         except ValueError:
             return None
     return None
+
+
+def _describe_trends(slopes: Dict[str, float]) -> List[Dict[str, Any]]:
+    """Return the largest rise and the largest fall, without changes too small to matter.
+
+    The CHIME scores of a post add up to 1, so when one falls another rises.
+    Reporting only the largest rise would hide every decline.
+    """
+    rising = max(slopes, key=slopes.get)
+    falling = min(slopes, key=slopes.get)
+
+    trends = []
+    if slopes[rising] > TREND_THRESHOLD:
+        trends.append({
+            "dimension": rising,
+            "direction": "increasing",
+            "slope": round(slopes[rising], 4),
+        })
+    if slopes[falling] < -TREND_THRESHOLD:
+        trends.append({
+            "dimension": falling,
+            "direction": "decreasing",
+            "slope": round(slopes[falling], 4),
+        })
+    return trends
 
 
 def build_location_trend_summaries(
@@ -82,7 +107,6 @@ def build_location_trend_summaries(
             )
 
     trajectories = build_place_trajectories(visits)
-    trend_summaries = summarize_trajectories(trajectories)
     results: List[Dict[str, Any]] = []
 
     for place_type, trajectory in trajectories.items():
@@ -92,18 +116,10 @@ def build_location_trend_summaries(
         )
         dominant_dimension, dominant_score = get_dominant_chime_dimension(signature)
 
-        trend = None
+        # None means there are too few visits to tell; an empty list means no clear change.
+        trends = None
         if trajectory.has_distinct_visit_times:
-            trend_summary = trend_summaries[place_type]
-            direction = {
-                "improving": "increasing",
-                "declining": "decreasing",
-            }.get(trend_summary["trend_direction"], "stable")
-            trend = {
-                "dimension": trend_summary["dominant_trend"],
-                "direction": direction,
-                "slope": trend_summary["trend_slope"],
-            }
+            trends = _describe_trends(trajectory.trend)
 
         results.append({
             "place_type": place_type,
@@ -114,7 +130,7 @@ def build_location_trend_summaries(
             },
             "highest_average_dimension": dominant_dimension,
             "highest_average_score": round(dominant_score, 4),
-            "trend": trend,
+            "trends": trends,
         })
 
     return sorted(results, key=lambda item: (-item["visit_count"], item["place_type"].casefold()))

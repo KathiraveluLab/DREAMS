@@ -78,16 +78,20 @@
                             </span>
                         </p>
 
-                        {% if summary.trend %}
+                        {% if summary.trends %}
                             <p>
-                                Across visits, the
-                                <span class="location-stat">{{ summary.trend.dimension }}</span>
-                                score is {{ summary.trend.direction }}.
+                                Across visits,
+                                {% for trend in summary.trends %}
+                                    the <span class="location-stat">{{ trend.dimension }}</span>
+                                    score is {{ trend.direction }}{{ '.' if loop.last else ' and' }}
+                                {% endfor %}
                             </p>
-                        {% else %}
+                        {% elif summary.trends is none %}
                             <p class="location-description">
                                 Visits at two distinct times are needed to describe a trend.
                             </p>
+                        {% else %}
+                            <p>Across visits, all CHIME scores are stable.</p>
                         {% endif %}
 
                         <h3 class="h6 mt-3">Average CHIME model scores</h3>
