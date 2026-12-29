@@ -149,3 +149,16 @@ def test_profile_handles_mixed_naive_and_aware_timestamps(
     html = response.get_data(as_text=True)
     assert 'Sentiment: negative' in html
     assert '2026-01-03 11:00' in html
+
+
+def test_profile_ignores_non_string_chime_labels(client, mock_mongo, monkeypatch):
+    response = _profile_with_posts(client, mock_mongo, monkeypatch, [
+        _post(1, sentiment={'label': 'positive', 'score': 0.9}, corrected_label=['Hope']),
+        _post(2, sentiment={'label': 'neutral', 'score': 0.7}, corrected_label={'label': 'Hope'}),
+        _post(3, sentiment={'label': 'positive', 'score': 0.8}, corrected_label=123),
+        _post(4, sentiment={'label': 'positive', 'score': 0.8}, chime_analysis={'label': ['Meaning']}),
+        _post(5, sentiment={'label': 'positive', 'score': 0.9}, corrected_label='Hope'),
+    ])
+
+    assert response.status_code == 200
+    assert 'Hope' in response.get_data(as_text=True)
