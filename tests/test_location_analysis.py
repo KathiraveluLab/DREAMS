@@ -38,6 +38,20 @@ def simultaneous_park_posts():
     ]
 
 
+@pytest.fixture
+def declining_hope_posts():
+    """Three visits where Hope falls. Like the model's scores, each visit adds up to 1."""
+    visits = [
+        {"Connectedness": 0.1, "Hope": 0.7, "Identity": 0.05, "Meaning": 0.1, "Empowerment": 0.05},
+        {"Connectedness": 0.1, "Hope": 0.4, "Identity": 0.1, "Meaning": 0.3, "Empowerment": 0.1},
+        {"Connectedness": 0.2, "Hope": 0.1, "Identity": 0.1, "Meaning": 0.5, "Empowerment": 0.1},
+    ]
+    return [
+        _post(datetime(2026, 1, day), "park", scores)
+        for day, scores in enumerate(visits, start=1)
+    ]
+
+
 def _log_in(client, mock_mongo):
     mock_mongo.users.find_one.return_value = {
         "_id": USER_ID,
@@ -65,12 +79,10 @@ def test_location_summaries_group_posts_and_describe_chime_trend():
     assert park["visit_count"] == 2
     assert park["average_chime_scores"]["Hope"] == 0.6
     assert park["highest_average_dimension"] == "Hope"
-    assert park["trend"] == {
-        "dimension": "Hope",
-        "direction": "increasing",
-        "slope": 0.4,
-    }
-    assert summaries[1]["trend"] is None
+    assert park["trends"] == [
+        {"dimension": "Hope", "direction": "increasing", "slope": 0.4},
+    ]
+    assert summaries[1]["trends"] is None
 
 
 def test_location_summaries_suppress_trends_for_simultaneous_visits(simultaneous_park_posts):
@@ -79,7 +91,7 @@ def test_location_summaries_suppress_trends_for_simultaneous_visits(simultaneous
     second, = build_location_trend_summaries([b, a])
 
     assert first["visit_count"] == second["visit_count"] == 2
-    assert first["trend"] is second["trend"] is None
+    assert first["trends"] is second["trends"] is None
     assert first == second
 
 
@@ -92,11 +104,35 @@ def test_location_summaries_average_simultaneous_visits_for_the_slope(simultaneo
 
         assert summary["visit_count"] == 3
         assert summary["average_chime_scores"]["Hope"] == 0.4833
-        assert summary["trend"] == {
-            "dimension": "Hope",
-            "direction": "increasing",
-            "slope": pytest.approx(0.40),
-        }
+        assert summary["trends"] == [
+            {"dimension": "Hope", "direction": "increasing", "slope": pytest.approx(0.40)},
+        ]
+
+
+def test_location_summaries_report_a_decline_next_to_the_rise(declining_hope_posts):
+    summary, = build_location_trend_summaries(declining_hope_posts)
+
+    assert summary["trends"] == [
+        {"dimension": "Meaning", "direction": "increasing", "slope": 0.2},
+        {"dimension": "Hope", "direction": "decreasing", "slope": -0.3},
+    ]
+
+
+@pytest.mark.parametrize("hope_change, expected", [
+    # The other four scores share the change, so each of them moves too little to report.
+    (-0.03, [{"dimension": "Hope", "direction": "decreasing", "slope": -0.03}]),
+    (-0.004, []),
+])
+def test_location_summaries_leave_out_small_changes(hope_change, expected):
+    def scores(change):
+        return dict.fromkeys(_scores(0), 0.15 - change / 4) | {"Hope": 0.4 + change}
+
+    summary, = build_location_trend_summaries([
+        _post(datetime(2026, 1, 1), "park", scores(0)),
+        _post(datetime(2026, 1, 2), "park", scores(hope_change)),
+    ])
+
+    assert summary["trends"] == expected
 
 
 def test_location_summaries_group_equivalent_timestamps():
@@ -110,7 +146,7 @@ def test_location_summaries_group_equivalent_timestamps():
     summary, = build_location_trend_summaries(posts)
 
     assert summary["visit_count"] == 3
-    assert summary["trend"] is None
+    assert summary["trends"] is None
 
 
 def test_location_summaries_skip_posts_without_complete_analysis_data():
@@ -135,7 +171,7 @@ def test_location_summaries_skip_posts_without_complete_analysis_data():
     assert len(summaries) == 1
     assert summaries[0]["place_type"] == "park"
     assert summaries[0]["visit_count"] == 1
-    assert summaries[0]["trend"] is None
+    assert summaries[0]["trends"] is None
     assert not any(
         {"lat", "lon", "address", "display_name"} & set(summary)
         for summary in summaries
@@ -174,6 +210,28 @@ def test_location_analysis_page_uses_only_projected_aggregates(client, mock_mong
             "chime_analysis.scores": 1,
         },
     )
+
+
+def test_location_analysis_page_shows_a_decline(client, mock_mongo, declining_hope_posts):
+    _log_in(client, mock_mongo)
+    mock_mongo["posts"].find.return_value.sort.return_value = declining_hope_posts
+
+    response = client.get(f"/dashboard/user/{PARTICIPANT_ID}/location_analysis")
+
+    html = response.get_data(as_text=True)
+    assert "score is increasing" in html
+    assert "score is decreasing" in html
+
+
+def test_location_analysis_page_says_when_scores_are_stable(client, mock_mongo):
+    _log_in(client, mock_mongo)
+    mock_mongo["posts"].find.return_value.sort.return_value = [
+        _post(datetime(2026, 1, day), "park", _scores(0.4)) for day in (1, 2)
+    ]
+
+    response = client.get(f"/dashboard/user/{PARTICIPANT_ID}/location_analysis")
+
+    assert "all CHIME scores are stable" in response.get_data(as_text=True)
 
 
 def test_location_analysis_page_requires_distinct_visit_times(client, mock_mongo, simultaneous_park_posts):
