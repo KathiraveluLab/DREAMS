@@ -3,10 +3,9 @@ import threading
 import numpy as np
 from dreams_app.core.chime_classifier import (
     chime_model_stamp,
-    init_chime_classifier,
-    local_chime_model_path,
     chime_score_map,
     init_chime_classifier,
+    local_chime_model_path,
     pick_top_chime_result,
 )
 
@@ -52,6 +51,7 @@ class SentimentAnalyzer:
         self._sentiment_config = None
         self._sentiment_model = None
         self._sentiment_model_name = None
+        self._sentiment_lock = threading.Lock()
         self._chime_classifier = None
         # Which model folder (and which version of it) the cached classifier was loaded from.
         self._chime_model_key = None
@@ -60,13 +60,17 @@ class SentimentAnalyzer:
     def get_sentiment_models(self, sentiment_model_name: str = "cardiffnlp/twitter-roberta-base-sentiment-latest"):
         if AutoTokenizer is None or AutoConfig is None or AutoModelForSequenceClassification is None:
             raise RuntimeError("transformers is required for sentiment inference")
-        if self._sentiment_model is None or self._sentiment_model_name != sentiment_model_name:
-            logger.info(f"Loading Sentiment model ({sentiment_model_name})...")
-            self._sentiment_model_name = sentiment_model_name
-            self._sentiment_tokenizer = AutoTokenizer.from_pretrained(sentiment_model_name)
-            self._sentiment_config = AutoConfig.from_pretrained(sentiment_model_name)
-            self._sentiment_model = AutoModelForSequenceClassification.from_pretrained(sentiment_model_name)
-        return self._sentiment_tokenizer, self._sentiment_config, self._sentiment_model
+        with self._sentiment_lock:
+            if self._sentiment_model is None or self._sentiment_model_name != sentiment_model_name:
+                logger.info(f"Loading Sentiment model ({sentiment_model_name})...")
+                tokenizer = AutoTokenizer.from_pretrained(sentiment_model_name)
+                config = AutoConfig.from_pretrained(sentiment_model_name)
+                model = AutoModelForSequenceClassification.from_pretrained(sentiment_model_name)
+                self._sentiment_tokenizer = tokenizer
+                self._sentiment_config = config
+                self._sentiment_model = model
+                self._sentiment_model_name = sentiment_model_name
+            return self._sentiment_tokenizer, self._sentiment_config, self._sentiment_model
 
     def get_sentiment(self, text: str, sentiment_model_name: str = "cardiffnlp/twitter-roberta-base-sentiment-latest"):
         if not text or not text.strip():
