@@ -107,6 +107,16 @@ def _store_embeddings_background(post_id, user_id, caption_embedding, image_embe
         logger.exception("Background embeddings storage failed for post %s", post_id)
 
 
+def _remove_uploaded_image(image_path: str, context: str) -> None:
+    """Best-effort removal of a saved upload file after a failed request."""
+    try:
+        os.remove(image_path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.exception("Failed to remove uploaded image after %s", context)
+
+
 @bp.route('/upload', methods=['POST'])
 @login_required
 def upload_post():
@@ -165,98 +175,92 @@ def upload_post():
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, RuntimeError):
         image_path = locals().get("image_path")
         if image_path and os.path.exists(image_path):
-            os.remove(image_path)
+            _remove_uploaded_image(image_path, "image validation or save failure")
         return jsonify({'error': 'Uploaded file is not a valid image'}), 400
 
-    # Delegate the heavy AI extraction sequence to the global pipeline.
+    # Delegate the heavy AI extraction sequence and persistence.
     # Validation above ensures we only process decodable image files.
+    # If any step fails before the post is persisted, remove the saved file.
     pipeline = current_app.dreams_pipeline
     try:
         pipeline_result = pipeline.process_new_post(
             user_id, image_path, caption, timestamp
         )
-    except Exception:
+        post_doc = pipeline_result["post_doc"]
+        caption_embedding = pipeline_result.get("caption_embedding")
+        image_embedding = pipeline_result.get("image_embedding")
+        sentiment = post_doc.get("sentiment", {})
+
+        # 1. Image Captioning
         try:
-            os.remove(image_path)
-        except FileNotFoundError:
-            pass
-        except OSError:
-            logger.exception(
-                "Failed to remove uploaded image after post processing failure"
+            generated_caption = get_image_caption(image_path)
+        except Exception as e:
+            logger.error(f"Image captioning failed: {e}")
+            generated_caption = caption
+
+        # 2. CHIME Analysis
+        text_for_analysis = caption if (caption and caption.strip()) else generated_caption
+        try:
+            chime_result = get_chime_category(text_for_analysis)
+        except Exception as e:
+            logger.error(f"CHIME analysis failed: {e}")
+            chime_result = None
+
+        # 3. Keywords Extraction
+        keywords_with_vectors = []
+        keyword_type = None
+        keywords_for_mongo = []
+
+        if sentiment.get('label') in ('positive', 'negative'):
+            try:
+                keywords_with_vectors = extract_keywords_and_vectors(generated_caption)
+                keyword_type = f"{sentiment['label']}_keywords"
+                if keywords_with_vectors:
+                    keywords_for_mongo = [
+                        {k: v for k, v in kw.items() if k != "embedding"}
+                        for kw in keywords_with_vectors
+                    ]
+            except Exception as e:
+                logger.error(f"Keyword extraction failed: {e}")
+
+        # 4. Location Extraction locally
+        gps_data = extract_gps_from_image(image_path)
+
+        # Add newly computed fields into the post_doc
+        if gps_data:
+            post_doc['location'] = gps_data
+        post_doc['generated_caption'] = generated_caption
+        post_doc['chime_analysis'] = chime_result
+
+        mongo = current_app.mongo
+
+        # We maintain previous keyword updating logic so older flask dashboards don't break
+        if keywords_for_mongo and keyword_type:
+            kw_update_result = mongo['keywords'].update_one(
+                {'user_id': user_id},
+                {'$push': {keyword_type: {'$each': keywords_for_mongo}}},
+                upsert=True
             )
+
+            if kw_update_result.upserted_id:
+                if keyword_type == 'negative_keywords':
+                    mongo['keywords'].update_one(
+                        {'_id': kw_update_result.upserted_id},
+                        {'$set': {'positive_keywords': []}}
+                    )
+                elif keyword_type == 'positive_keywords':
+                    mongo['keywords'].update_one(
+                        {'_id': kw_update_result.upserted_id},
+                        {'$set': {'negative_keywords': []}}
+                    )
+
+        insert_result = mongo['posts'].insert_one(post_doc)
+    except Exception:
+        _remove_uploaded_image(image_path, "post processing or persistence failure")
         raise
 
-    post_doc = pipeline_result["post_doc"]
-    caption_embedding = pipeline_result.get("caption_embedding")
-    image_embedding = pipeline_result.get("image_embedding")
-    sentiment = post_doc.get("sentiment", {})
-
-    # 1. Image Captioning
-    try:
-        generated_caption = get_image_caption(image_path)
-    except Exception as e:
-        logger.error(f"Image captioning failed: {e}")
-        generated_caption = caption
-
-    # 2. CHIME Analysis
-    text_for_analysis = caption if (caption and caption.strip()) else generated_caption
-    try:
-        chime_result = get_chime_category(text_for_analysis)
-    except Exception as e:
-        logger.error(f"CHIME analysis failed: {e}")
-        chime_result = None
-
-    # 3. Keywords Extraction
-    keywords_with_vectors = []
-    keyword_type = None
-    keywords_for_mongo = []
-
-    if sentiment.get('label') in ('positive', 'negative'):
-        try:
-            keywords_with_vectors = extract_keywords_and_vectors(generated_caption)
-            keyword_type = f"{sentiment['label']}_keywords"
-            if keywords_with_vectors:
-                keywords_for_mongo = [
-                    {k: v for k, v in kw.items() if k != "embedding"}
-                    for kw in keywords_with_vectors
-                ]
-        except Exception as e:
-            logger.error(f"Keyword extraction failed: {e}")
-
-    # 4. Location Extraction locally
-    gps_data = extract_gps_from_image(image_path)
-
-    # Add newly computed fields into the post_doc
-    if gps_data:
-        post_doc['location'] = gps_data
-    post_doc['generated_caption'] = generated_caption
-    post_doc['chime_analysis'] = chime_result
-
-    mongo = current_app.mongo
-
-    # We maintain previous keyword updating logic so older flask dashboards don't break
-    if keywords_for_mongo and keyword_type:
-        kw_update_result = mongo['keywords'].update_one(
-            {'user_id': user_id},
-            {'$push': {keyword_type: {'$each': keywords_for_mongo}}},
-            upsert=True
-        )
-
-        if kw_update_result.upserted_id:
-            if keyword_type == 'negative_keywords':
-                mongo['keywords'].update_one(
-                    {'_id': kw_update_result.upserted_id},
-                    {'$set': {'positive_keywords': []}}
-                )
-            elif keyword_type == 'positive_keywords':
-                mongo['keywords'].update_one(
-                    {'_id': kw_update_result.upserted_id},
-                    {'$set': {'negative_keywords': []}}
-                )
-
-    insert_result = mongo['posts'].insert_one(post_doc)
-
     if not insert_result.acknowledged:
+        _remove_uploaded_image(image_path, "unacknowledged post insert")
         return jsonify({'error': 'Failed to create post'}), 500
 
     # Fire-and-forget: enrich location in a background thread so the
