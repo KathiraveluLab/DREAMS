@@ -68,9 +68,10 @@ def build_location_trend_summaries(
             continue
 
         # Current enrichment stores the OSM type in place_category. The
-        # place_type fallback supports records using the documented field name.
+        # place_type fallback supports records using the documented field name,
+        # and places OSM types only as "yes" (a building of unrecorded kind).
         place_type = location.get("place_category")
-        if not isinstance(place_type, str) or not place_type.strip():
+        if not isinstance(place_type, str) or place_type.strip() in ("", "yes"):
             place_type = location.get("place_type")
         if not isinstance(place_type, str) or not place_type.strip():
             continue

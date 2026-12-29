@@ -192,7 +192,7 @@ class TestReverseGeocode:
 
 
 class TestFormatLocationText:
-    """4 tests for format_location_text()."""
+    """6 tests for format_location_text()."""
 
     def test_full_result_has_place_type_not_geography(self):
         """Output contains place category + type + name, NOT city/state."""
@@ -258,6 +258,17 @@ class TestFormatLocationText:
         }
         text = location_extractor.format_location_text(geocode, 61.2, -149.9)
         assert text == "unknown location at coordinates 61.2 -149.9"
+
+    def test_unspecified_osm_type_is_left_out(self):
+        """OSM uses "yes" when the exact kind of place isn't recorded."""
+        geocode = {
+            "display_name": "Town Hall, Main St, Anchorage, AK, USA",
+            "place_category": "yes",
+            "place_type": "building",
+            "address": {},
+        }
+        text = location_extractor.format_location_text(geocode, 61.2, -149.9)
+        assert text == "building Town Hall"
 
 
 # ── TestGetLocationEmbedding ──────────────────────────────────────────────

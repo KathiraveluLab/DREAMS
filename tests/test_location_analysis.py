@@ -149,6 +149,25 @@ def test_location_summaries_group_equivalent_timestamps():
     assert summary["trends"] is None
 
 
+def test_location_summaries_do_not_use_yes_as_a_place_type():
+    """OpenStreetMap types a building or office as "yes" when its kind isn't recorded."""
+    def visit(day, category, osm_type):
+        post = _post(datetime(2026, 1, day), osm_type, _scores(0.4))
+        post["location"]["place_type"] = category
+        return post
+
+    summaries = build_location_trend_summaries([
+        visit(1, "building", "yes"),
+        visit(2, "building", "yes"),
+        visit(3, "office", "yes"),
+        visit(4, "leisure", "park"),
+    ])
+
+    assert {item["place_type"]: item["visit_count"] for item in summaries} == {
+        "building": 2, "office": 1, "park": 1,
+    }
+
+
 def test_location_summaries_skip_posts_without_complete_analysis_data():
     start = datetime(2026, 1, 1)
     posts = [
