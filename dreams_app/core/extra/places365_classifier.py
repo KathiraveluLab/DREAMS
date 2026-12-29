@@ -252,9 +252,9 @@ def classify_scene(image_path):
     Classify the scene type of an image using Places365 ResNet50.
 
     Takes an image file path, runs it through the pretrained Places365
-    model, and maps the top prediction to one of 6 DREAMS recovery
-    categories. If the model's confidence is below 0.4, returns
-    "unknown" as the scene type.
+    model, and uses the first of the top three predictions that maps
+    to a DREAMS category with confidence at least 0.4. Otherwise,
+    the scene type is "unknown".
 
     Args:
         image_path (str): Absolute or relative path to the image file.
@@ -309,7 +309,8 @@ def classify_scene(image_path):
     scene_confidence = round(float(top3_prob[0].item()), 4)
 
     # Check confidence threshold
-    if scene_confidence < 0.4:
+    min_confidence = 0.4
+    if top3_prob[0].item() < min_confidence:
         # Pipeline stability improvement: log low-confidence fallback
         logger.warning(
             "Scene classification confidence %.4f below threshold for %s — returning unknown",
@@ -323,6 +324,8 @@ def classify_scene(image_path):
 
     # Try to map top predictions to a DREAMS category
     for i in range(3):
+        if top3_prob[i].item() < min_confidence:
+            break
         raw_label = labels[top3_idx[i].item()]
         if raw_label in CATEGORY_MAPPING:
             scene_type = CATEGORY_MAPPING[raw_label]
