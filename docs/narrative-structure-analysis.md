@@ -235,8 +235,8 @@ result = analyze_narrative_graph(narrative_graph)
         {
             "node_index": 0,
             "emotion_label": "positive",
-            "start_time": "2026-01-07T11:30:00",
-            "end_time": "2026-01-07T11:48:00.000001",
+            "start_time": "2026-01-07T11:30:00+00:00",
+            "end_time": "2026-01-07T11:48:00.000001+00:00",
             "event_count": 5,
             "degree_centrality": 0.182,
             "in_degree_centrality": 0.0,

@@ -78,9 +78,12 @@ class DreamsPipeline:
             if not isinstance(ts, datetime):
                 ts = datetime.fromisoformat(str(ts))
             # MongoDB returns naive UTC datetimes while uploads and ISO strings can carry an
-            # offset; compare them all as naive UTC so mixed posts can be ordered.
-            if ts.tzinfo is not None:
-                ts = ts.astimezone(timezone.utc).replace(tzinfo=None)
+            # offset; make them all aware UTC so mixed posts can be ordered and the episode
+            # times in the response say that they are UTC.
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            else:
+                ts = ts.astimezone(timezone.utc)
 
             sentiment = post.get('sentiment') or {}
             records.append({
