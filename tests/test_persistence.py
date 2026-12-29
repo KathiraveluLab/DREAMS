@@ -189,3 +189,45 @@ def test_cache_status_reports_graph_cached_after_narrative_graph_request(tmp_pat
 
     assert status["timeline_cached"] is True
     assert status["graph_cached"] is True
+
+
+@pytest.mark.parametrize(
+    "bad_fingerprint",
+    [
+        "../escaped",
+        "../../secret",
+        "/tmp/absolute",
+        "nested/key",
+        "..\\windows",
+        "",
+        "   ",
+        ".",
+        "..",
+        "null\x00byte",
+    ],
+)
+def test_store_rejects_invalid_or_traversal_fingerprints(tmp_path, bad_fingerprint):
+    store_dir = tmp_path / "cas_store"
+    store = ContentAddressedStore(store_dir)
+    outside = tmp_path / "escaped.json"
+    outside.write_text(
+        '{"schema_version":"1.0","payload_type":"t","fingerprint":"x","data":{}}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid fingerprint"):
+        store.exists(bad_fingerprint)
+    with pytest.raises(ValueError, match="Invalid fingerprint"):
+        store.load(bad_fingerprint)
+    with pytest.raises(ValueError, match="Invalid fingerprint"):
+        store.invalidate(bad_fingerprint)
+
+    payload = SerializedPayload(
+        data={},
+        schema_version="1.0",
+        fingerprint=bad_fingerprint,
+    )
+    with pytest.raises(ValueError, match="Invalid fingerprint"):
+        store.store(payload)
+
+    assert outside.exists()

@@ -27,7 +27,21 @@ class ContentAddressedStore:
         self._base_path.mkdir(parents=True, exist_ok=True)
 
     def _key_to_path(self, fingerprint: str) -> Path:
-        return self._base_path / f"{fingerprint}.json"
+        if (
+            not fingerprint
+            or not fingerprint.strip()
+            or "/" in fingerprint
+            or "\\" in fingerprint
+            or "\x00" in fingerprint
+            or fingerprint in (".", "..")
+        ):
+            raise ValueError(f"Invalid fingerprint: {fingerprint!r}")
+
+        base_resolved = self._base_path.resolve()
+        target = (self._base_path / f"{fingerprint}.json").resolve()
+        if target.parent != base_resolved:
+            raise ValueError(f"Invalid fingerprint: {fingerprint!r}")
+        return target
 
     def store(self, payload: SerializedPayload) -> str:
         if not isinstance(payload, SerializedPayload):
