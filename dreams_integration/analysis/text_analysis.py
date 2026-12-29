@@ -17,6 +17,27 @@ classifier = pipeline(
     top_k=None
 )
 
+# The model reads 512 tokens at most, which is about 380 English words
+MAX_TOKENS = 512
+WORDS_PER_PART = 300
+
+
+def score_text(text):
+    """Score the whole text. A long one is scored in parts, averaged by their length."""
+    words = text.split()
+    if len(words) <= WORDS_PER_PART:
+        return classifier(text, truncation=True, max_length=MAX_TOKENS)[0]
+
+    totals = {}
+    for start in range(0, len(words), WORDS_PER_PART):
+        part = words[start:start + WORDS_PER_PART]
+        for item in classifier(" ".join(part), truncation=True, max_length=MAX_TOKENS)[0]:
+            share = item["score"] * len(part) / len(words)
+            totals[item["label"]] = totals.get(item["label"], 0) + share
+    scores = [{"label": label, "score": score} for label, score in totals.items()]
+    return sorted(scores, key=lambda item: item["score"], reverse=True)
+
+
 # Files to analyse (only those that exist)
 files_to_analyze = []
 if args.transcript and os.path.exists(args.transcript):
@@ -29,8 +50,7 @@ output = {}
 for file_path in files_to_analyze:
     with open(file_path, 'r', encoding='utf-8') as f:
         text = f.read()
-    scores = classifier(text)
-    output[os.path.basename(file_path)] = scores[0]  # keep filename as key
+    output[os.path.basename(file_path)] = score_text(text)  # keep filename as key
 
 # Ensure output dir exists
 os.makedirs(os.path.dirname(args.output), exist_ok=True)
