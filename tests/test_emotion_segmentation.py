@@ -6,7 +6,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
-from dreams_app.core.graph.emotion_segmentation import segment_timeline_fixed_windows
+from dreams_app.core.graph.emotion_segmentation import (
+    TimeWindow,
+    segment_timeline_by_gaps,
+    segment_timeline_fixed_windows,
+)
 from dreams_app.core.graph.emotion_timeline import EmotionEvent, EmotionTimeline
 
 ANCHOR = datetime(2024, 1, 1)
@@ -880,3 +884,97 @@ def test_lord_howe_transition_boundaries(transition, anchor):
         )
         _assert_grid(timeline, timedelta(minutes=30), anchor, segments)
         assert [w.index for w, _ in segments] == [0, 1]
+
+
+def test_time_window_invariants_and_helpers():
+    end = ANCHOR + HOUR
+    window = TimeWindow(start_time=ANCHOR, end_time=end, index=2)
+
+    assert window.duration() == HOUR
+    assert window.contains(ANCHOR)
+    assert window.contains(end - MICROSECOND)
+    assert not window.contains(ANCHOR - MICROSECOND)
+    assert not window.contains(end)
+    assert "idx=2" in repr(window)
+    assert TimeWindow.__doc__ is not None
+
+    with pytest.raises(ValueError, match="end_time must be after start_time"):
+        TimeWindow(start_time=ANCHOR, end_time=ANCHOR)
+
+    with pytest.raises(ValueError, match="end_time must be after start_time"):
+        TimeWindow(start_time=end, end_time=ANCHOR)
+
+
+def test_gap_segmentation_validates_arguments():
+    timeline = EmotionTimeline("gap-test")
+
+    with pytest.raises(TypeError, match="timeline must be an EmotionTimeline"):
+        segment_timeline_by_gaps("not-a-timeline", HOUR)
+
+    with pytest.raises(TypeError, match="gap_threshold must be a timedelta"):
+        segment_timeline_by_gaps(timeline, 60)
+
+    for non_positive in (timedelta(0), -MICROSECOND):
+        with pytest.raises(ValueError, match="gap_threshold must be positive"):
+            segment_timeline_by_gaps(timeline, non_positive)
+
+
+def test_gap_segmentation_empty_and_single_event():
+    assert segment_timeline_by_gaps(EmotionTimeline("empty"), HOUR) == []
+
+    event = EmotionEvent(ANCHOR, "positive")
+    timeline = EmotionTimeline("single", (event,))
+    segments = segment_timeline_by_gaps(timeline, HOUR)
+
+    assert len(segments) == 1
+    window, segment = segments[0]
+    assert window.index == 0
+    assert window.start_time == ANCHOR
+    assert window.end_time == ANCHOR + MICROSECOND
+    assert segment.events == (event,)
+    _assert_preserves_events(timeline, segments)
+
+
+def test_gap_segmentation_exact_threshold_does_not_split():
+    threshold = timedelta(minutes=10)
+    events = (
+        EmotionEvent(ANCHOR, "positive"),
+        EmotionEvent(ANCHOR + threshold, "neutral"),
+        EmotionEvent(ANCHOR + 2 * threshold, "negative"),
+    )
+    timeline = EmotionTimeline("boundary", events)
+
+    segments = segment_timeline_by_gaps(timeline, threshold)
+
+    assert len(segments) == 1
+    window, segment = segments[0]
+    assert window.index == 0
+    assert window.start_time == events[0].timestamp
+    assert window.end_time == events[-1].timestamp + MICROSECOND
+    assert segment.events == events
+    _assert_preserves_events(timeline, segments)
+
+
+def test_gap_segmentation_assigns_sequential_indices_and_non_overlapping_subsecond_windows():
+    threshold = timedelta(milliseconds=200)
+    events = (
+        EmotionEvent(ANCHOR, "positive"),
+        EmotionEvent(ANCHOR + timedelta(milliseconds=100), "positive"),
+        EmotionEvent(ANCHOR + timedelta(milliseconds=500), "negative"),
+        EmotionEvent(ANCHOR + timedelta(milliseconds=600), "neutral"),
+        EmotionEvent(ANCHOR + timedelta(milliseconds=900), "positive"),
+    )
+    timeline = EmotionTimeline("subsecond", events)
+
+    segments = segment_timeline_by_gaps(timeline, threshold)
+
+    assert [window.index for window, _ in segments] == [0, 1, 2]
+    assert [segment.events for _, segment in segments] == [
+        events[:2],
+        events[2:4],
+        events[4:],
+    ]
+    for (prev_window, _), (next_window, _) in pairwise(segments):
+        assert prev_window.end_time <= next_window.start_time
+    _assert_preserves_events(timeline, segments)
+

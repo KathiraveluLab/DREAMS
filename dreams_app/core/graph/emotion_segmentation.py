@@ -1,13 +1,3 @@
-# dreams_app/analytics/emotion_segmentation.py
-
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import List, Tuple
-
-from .emotion_timeline import EmotionTimeline, EmotionEvent
-
-
-__all__ = ['TimeWindow', 'segment_timeline_by_gaps']
 """
 Temporal Segmentation Utilities (PR-4)
 
@@ -28,12 +18,13 @@ Design Principles:
 Dependencies: EmotionTimeline and EmotionEvent from emotion_timeline.py
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from heapq import heappop, heappush
 from itertools import pairwise
-from typing import List, Dict, Tuple, Optional, Sequence
-from dataclasses import dataclass
-from .emotion_timeline import EmotionTimeline, EmotionEvent
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .emotion_timeline import EmotionEvent, EmotionTimeline
 
 
 __all__ = [
@@ -46,21 +37,9 @@ __all__ = [
 
 @dataclass(frozen=True)
 class TimeWindow:
-    start_time: datetime
-    end_time: datetime
-    
-    def __post_init__(self) -> None:
-        if self.start_time > self.end_time:
-            raise ValueError(
-                f"start_time must be <= end_time: "
-                f"{self.start_time} > {self.end_time}"
-            )
-    
-    def duration(self) -> float:
-        return (self.end_time - self.start_time).total_seconds()
     """
     Time window with explicit boundaries [start_time, end_time).
-    
+
     Attributes:
         start_time: Start of window (inclusive)
         end_time: End of window (exclusive)
@@ -69,19 +48,21 @@ class TimeWindow:
     start_time: datetime
     end_time: datetime
     index: Optional[int] = None
-    
-    def __post_init__(self):
+
+    def __post_init__(self) -> None:
         if self.end_time <= self.start_time:
-            raise ValueError(f"end_time must be after start_time: {self.start_time} >= {self.end_time}")
-    
+            raise ValueError(
+                f"end_time must be after start_time: {self.start_time} >= {self.end_time}"
+            )
+
     def duration(self) -> timedelta:
         """Return the duration of this window."""
         return self.end_time - self.start_time
-    
+
     def contains(self, timestamp: datetime) -> bool:
         """Check if timestamp falls within [start, end)."""
         return self.start_time <= timestamp < self.end_time
-    
+
     def __repr__(self) -> str:
         """Return string representation for debugging."""
         idx_str = f"idx={self.index}, " if self.index is not None else ""
@@ -231,8 +212,8 @@ def segment_timeline_by_gaps(
     
     Returns:
         List of (TimeWindow, EmotionTimeline) tuples ordered chronologically.
-        Each segment contains continuous events with gaps < threshold.
-    
+        Each segment contains continuous events with gaps <= threshold.
+
     Raises:
         TypeError: If arguments have wrong types
         ValueError: If gap_threshold <= 0
@@ -243,62 +224,44 @@ def segment_timeline_by_gaps(
         raise TypeError(f"gap_threshold must be a timedelta, got {type(gap_threshold).__name__}")
     if gap_threshold <= timedelta(0):
         raise ValueError("gap_threshold must be positive")
-    
+
     if timeline.is_empty():
         return []
-    
+
     segments: List[Tuple[TimeWindow, EmotionTimeline]] = []
     current_events: List[EmotionEvent] = [timeline.events[0]]
-    # Handle empty timeline
-    if timeline.is_empty():
-        return []
-    
-    # Handle single event
-    if len(timeline.events) == 1:
-        event = timeline.events[0]
-        window = TimeWindow(
-            start_time=event.timestamp,
-            end_time=event.timestamp + timedelta(microseconds=1),
-            index=0
-        )
-        segment_timeline = EmotionTimeline(subject_id=timeline.subject_id, events=(event,))
-        return [(window, segment_timeline)]
-    
-    # Split based on gaps
-    segments: List[Tuple[TimeWindow, EmotionTimeline]] = []
-    current_segment_events = [timeline.events[0]]
-    segment_start = timeline.events[0].timestamp
-    
+
     for i in range(1, len(timeline.events)):
         prev_event = timeline.events[i - 1]
         curr_event = timeline.events[i]
         gap = curr_event.timestamp - prev_event.timestamp
-        
+
         if gap > gap_threshold:
             window = TimeWindow(
                 start_time=current_events[0].timestamp,
-                end_time=current_events[-1].timestamp + timedelta(seconds=1)
+                end_time=current_events[-1].timestamp + timedelta(microseconds=1),
+                index=len(segments),
             )
             segment_timeline = EmotionTimeline(
                 subject_id=timeline.subject_id,
-                events=tuple(current_events)
+                events=tuple(current_events),
             )
             segments.append((window, segment_timeline))
             current_events = [curr_event]
         else:
             current_events.append(curr_event)
-    
-    if current_events:
-        window = TimeWindow(
-            start_time=current_events[0].timestamp,
-            end_time=current_events[-1].timestamp + timedelta(seconds=1)
-        )
-        segment_timeline = EmotionTimeline(
-            subject_id=timeline.subject_id,
-            events=tuple(current_events)
-        )
-        segments.append((window, segment_timeline))
-    
+
+    window = TimeWindow(
+        start_time=current_events[0].timestamp,
+        end_time=current_events[-1].timestamp + timedelta(microseconds=1),
+        index=len(segments),
+    )
+    segment_timeline = EmotionTimeline(
+        subject_id=timeline.subject_id,
+        events=tuple(current_events),
+    )
+    segments.append((window, segment_timeline))
+
     return segments
 
 
