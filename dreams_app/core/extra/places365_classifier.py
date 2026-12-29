@@ -48,36 +48,25 @@ CATEGORY_MAPPING = {
     # clinical_or_institutional
     "hospital": "clinical_or_institutional",
     "hospital_room": "clinical_or_institutional",
-    "clinic": "clinical_or_institutional",
     "pharmacy": "clinical_or_institutional",
-    "dentists_office": "clinical_or_institutional",
     "operating_room": "clinical_or_institutional",
     "waiting_room": "clinical_or_institutional",
-    "laboratory": "clinical_or_institutional",
     "nursing_home": "clinical_or_institutional",
 
     # faith_community
     "church/indoor": "faith_community",
     "church/outdoor": "faith_community",
-    "mosque/indoor": "faith_community",
     "mosque/outdoor": "faith_community",
-    "temple/east_asia": "faith_community",
-    "temple/south_asia": "faith_community",
-    "synagogue/indoor": "faith_community",
-    "chapel": "faith_community",
-    "cathedral/indoor": "faith_community",
-    "cathedral/outdoor": "faith_community",
-    "abbey": "faith_community",
+    "temple/asia": "faith_community",
+    "synagogue/outdoor": "faith_community",
 
     # recovery_support
-    "community_center": "recovery_support",
     "recreation_room": "recovery_support",
     "conference_room": "recovery_support",
-    "meeting_room": "recovery_support",
     "classroom": "recovery_support",
     "lecture_room": "recovery_support",
     "office": "recovery_support",
-    "gym/indoor": "recovery_support",
+    "gymnasium/indoor": "recovery_support",
 
     # residential_or_transitional
     "bedroom": "residential_or_transitional",
@@ -96,8 +85,7 @@ CATEGORY_MAPPING = {
     "residential_neighborhood": "residential_or_transitional",
 
     # shelter_or_dropin
-    "tent/outdoor": "shelter_or_dropin",
-    "dormitory": "shelter_or_dropin",
+    "dorm_room": "shelter_or_dropin",
     "youth_hostel": "shelter_or_dropin",
     "motel": "shelter_or_dropin",
     "locker_room": "shelter_or_dropin",
@@ -107,7 +95,6 @@ CATEGORY_MAPPING = {
     "park": "outdoor_or_wilderness",
     "forest_path": "outdoor_or_wilderness",
     "forest/broadleaf": "outdoor_or_wilderness",
-    "forest/needleleaf": "outdoor_or_wilderness",
     "mountain": "outdoor_or_wilderness",
     "mountain_path": "outdoor_or_wilderness",
     "mountain_snowy": "outdoor_or_wilderness",
@@ -122,7 +109,6 @@ CATEGORY_MAPPING = {
     "valley": "outdoor_or_wilderness",
     "snowfield": "outdoor_or_wilderness",
     "glacier": "outdoor_or_wilderness",
-    "trail": "outdoor_or_wilderness",
     "swamp": "outdoor_or_wilderness",
     "waterfall": "outdoor_or_wilderness",
 }
