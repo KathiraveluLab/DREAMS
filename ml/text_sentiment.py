@@ -155,7 +155,8 @@ def analyze_text_sentiment(text: str) -> Dict:
 
     if pipe is not None:
         try:
-            results = pipe(cleaned[:512])  # Truncate to model max
+            # The model's limit is 512 tokens, not 512 characters
+            results = pipe(cleaned, truncation=True, max_length=512)
             emotions = {r['label']: r['score'] for r in results[0]}
 
             positive = 0.0
