@@ -179,3 +179,19 @@ def test_classify_scene_result_structure(sample_image_path):
         assert isinstance(entry["label"], str)
         assert isinstance(entry["confidence"], float)
         assert 0 <= entry["confidence"] <= 1
+
+
+@pytest.mark.parametrize("scores, expected_type, expected_confidence", [
+    ([0.95, 0.03, 0.02], "unknown", 0.95),
+    ([0.55, 0.05001, 0.39999], "unknown", 0.55),
+    ([0.55, 0.03, 0.42], "clinical_or_institutional", 0.42),
+])
+def test_mapped_label_needs_its_own_confidence(sample_image_path, scores, expected_type, expected_confidence):
+    labels = ["airfield", "bar", "hospital"]
+    model = MagicMock(return_value=torch.tensor([scores]).log())
+    with patch.object(places365_classifier, "_load_model", return_value=(model, labels)):
+        result = places365_classifier.classify_scene(sample_image_path)
+
+    assert result["scene_type"] == expected_type
+    assert result["scene_confidence"] == expected_confidence
+    assert len(result["scene_raw_top3"]) == 3
