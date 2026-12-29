@@ -58,8 +58,10 @@ def _build_mock_labels():
     labels[1] = "church/indoor"         # faith_community
     labels[2] = "park"                  # outdoor_or_wilderness
     labels[3] = "bedroom"              # residential_or_transitional
-    labels[4] = "dormitory"            # shelter_or_dropin
-    labels[5] = "community_center"     # recovery_support
+    labels[4] = "dorm_room"            # shelter_or_dropin
+    labels[5] = "gymnasium/indoor"     # recovery_support
+    labels[6] = "temple/asia"          # faith_community
+    labels[7] = "synagogue/outdoor"    # faith_community
     return labels
 
 
@@ -73,8 +75,10 @@ MOCK_LABELS = _build_mock_labels()
     (1, "faith_community"),             # church/indoor
     (2, "outdoor_or_wilderness"),       # park
     (3, "residential_or_transitional"), # bedroom
-    (4, "shelter_or_dropin"),           # dormitory
-    (5, "recovery_support"),            # community_center
+    (4, "shelter_or_dropin"),           # dorm_room
+    (5, "recovery_support"),            # gymnasium/indoor
+    (6, "faith_community"),             # temple/asia
+    (7, "faith_community"),             # synagogue/outdoor
 ])
 def test_classify_scene_categories(sample_image_path, top_idx, expected_scene_type):
     """
@@ -94,6 +98,7 @@ def test_classify_scene_categories(sample_image_path, top_idx, expected_scene_ty
 
     assert result["scene_type"] == expected_scene_type
     assert result["scene_type"] in places365_classifier.VALID_SCENE_TYPES
+    assert result["scene_confidence"] == result["scene_raw_top3"][0]["confidence"]
     assert 0 <= result["scene_confidence"] <= 1
     assert len(result["scene_raw_top3"]) == 3
 
