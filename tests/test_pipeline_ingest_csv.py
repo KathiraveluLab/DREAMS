@@ -67,3 +67,18 @@ def test_numeric_user_ids_keep_leading_zeros(tmp_path, extra_row):
     assert [row[0] for row in seen] == ["001", "1"]
     stored_ids = [call.kwargs["user_id"] for call in db.insert_post.call_args_list]
     assert stored_ids == ["001", "1"]
+
+
+@pytest.mark.parametrize("word", ["NA", "N/A", "None", "null"])
+def test_words_that_pandas_reads_as_missing_are_kept(tmp_path, word):
+    seen, _ = _ingest(
+        tmp_path, f"user_id,image_path,caption\n{word},a.jpg,hello there\nu1,b.jpg,{word}\n"
+    )
+
+    assert seen == [(word, "a.jpg", "hello there", None), ("u1", "b.jpg", word, None)]
+
+
+def test_numeric_captions_are_unchanged(tmp_path):
+    seen, _ = _ingest(tmp_path, "user_id,image_path,caption\nu1,a.jpg,002\nu2,b.jpg,\n")
+
+    assert [row[2] for row in seen] == ["002", ""]
