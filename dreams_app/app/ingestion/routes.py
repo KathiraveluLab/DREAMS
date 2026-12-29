@@ -298,5 +298,7 @@ def upload_post():
 @bp.route("/run_clustering")
 @login_required
 def manual_cluster():
+    if getattr(current_user, 'role', None) != 'admin':
+        return jsonify({'error': 'Forbidden: only admins can run clustering'}), 403
     cluster_keywords_for_all_users(current_app.mongo['keywords'])
     return "Clustering done"
