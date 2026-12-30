@@ -87,21 +87,25 @@ def _enrich_location_background(post_id, lat, lon, mongo_uri, db_name):
 def _store_embeddings_background(post_id, user_id, caption_embedding, image_embedding):
     """Push document embeddings to ChromaDB in background thread."""
     try:
+        stored = True
         if caption_embedding:
-            vector_store.store_vector(
+            stored = vector_store.store_vector(
                 collection_name="text_embeddings",
                 doc_id=str(post_id),
                 embedding=caption_embedding,
                 metadata={"user_id": user_id, "type": "caption"}
             )
         if image_embedding:
-            vector_store.store_vector(
+            stored = vector_store.store_vector(
                 collection_name="image_embeddings",
                 doc_id=str(post_id),
                 embedding=image_embedding,
                 metadata={"user_id": user_id, "type": "image"}
-            )
-        logger.info("Embeddings stored in ChromaDB for post %s", post_id)
+            ) and stored
+        if stored:
+            logger.info("Embeddings stored in ChromaDB for post %s", post_id)
+        else:
+            logger.warning("Some embeddings were not stored in ChromaDB for post %s", post_id)
 
     except Exception:
         logger.exception("Background embeddings storage failed for post %s", post_id)
