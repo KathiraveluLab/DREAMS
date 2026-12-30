@@ -262,7 +262,7 @@ def format_location_text(
     place_type = raw_place_type.replace("_", " ") if isinstance(raw_place_type, str) else ""
 
     parts: List[str] = []
-    if category:
+    if category and category != "yes":  # OSM's value for "kind not recorded"
         parts.append(category)
     if place_type and place_type != category:
         parts.append(place_type)
