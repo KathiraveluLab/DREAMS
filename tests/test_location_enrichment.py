@@ -116,6 +116,76 @@ class TestReverseGeocode:
 
         result = location_extractor.reverse_geocode(61.2181, -149.9003)
         assert result is None
+        mock_resp.close.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "lat, lon",
+        [
+            (float("nan"), 0.0),
+            (0.0, float("inf")),
+            (None, -149.9),
+            ("61.2", -149.9),
+            (True, 0.0),
+        ],
+    )
+    def test_non_finite_and_non_numeric_coordinates_return_none(self, lat, lon):
+        assert location_extractor.reverse_geocode(lat, lon) is None
+
+    @patch("dreams_app.core.location_extractor.requests.get")
+    @patch("dreams_app.core.location_extractor.time.sleep")
+    def test_null_address_and_non_string_fields_do_not_crash(self, mock_sleep, mock_get):
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {
+            "display_name": None,
+            "type": None,
+            "category": None,
+            "address": None,
+        }
+        mock_resp.raise_for_status.return_value = None
+        mock_get.return_value = mock_resp
+
+        result = location_extractor.reverse_geocode(61.2181, -149.9003)
+
+        assert result == {
+            "display_name": "",
+            "place_category": "",
+            "place_type": "",
+            "address": {
+                "road": None,
+                "city": None,
+                "state": None,
+                "country": None,
+                "country_code": None,
+            },
+        }
+        mock_resp.close.assert_called_once()
+
+    @patch("dreams_app.core.location_extractor.requests.get")
+    @patch("dreams_app.core.location_extractor.time.sleep")
+    def test_non_dict_nominatim_json_returns_none_and_closes_response(self, mock_sleep, mock_get):
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = ["unexpected", "list"]
+        mock_resp.raise_for_status.return_value = None
+        mock_get.return_value = mock_resp
+
+        result = location_extractor.reverse_geocode(61.2181, -149.9003)
+
+        assert result is None
+        mock_resp.close.assert_called_once()
+
+    @patch("dreams_app.core.location_extractor.requests.get")
+    @patch("dreams_app.core.location_extractor.time.sleep")
+    def test_http_error_closes_response(self, mock_sleep, mock_get):
+        import requests as req_lib
+
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status.side_effect = req_lib.HTTPError("503")
+        mock_get.return_value = mock_resp
+
+        result = location_extractor.reverse_geocode(61.2181, -149.9003)
+
+        assert result is None
+        mock_resp.close.assert_called_once()
 
 
 # ── TestFormatLocationText ────────────────────────────────────────────────
@@ -178,6 +248,16 @@ class TestFormatLocationText:
         text = location_extractor.format_location_text(geocode, 61.2, -149.9)
         # "residential" should appear exactly once
         assert text.count("residential") == 1
+
+    def test_null_fields_in_geocode_dict_fall_back_safely(self):
+        geocode = {
+            "display_name": None,
+            "place_category": None,
+            "place_type": None,
+            "address": None,
+        }
+        text = location_extractor.format_location_text(geocode, 61.2, -149.9)
+        assert text == "unknown location at coordinates 61.2 -149.9"
 
 
 # ── TestGetLocationEmbedding ──────────────────────────────────────────────

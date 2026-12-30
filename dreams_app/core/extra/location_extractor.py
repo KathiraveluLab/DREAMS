@@ -162,7 +162,13 @@ def reverse_geocode(lat: float, lon: float) -> Optional[Dict[str, Any]]:
     """
     global _last_request_time
 
-    if not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
+    if (
+        isinstance(lat, bool)
+        or isinstance(lon, bool)
+        or not isinstance(lat, (int, float))
+        or not isinstance(lon, (int, float))
+        or not validate_coordinates(lat, lon)
+    ):
         logger.warning("Invalid coordinates: lat=%s, lon=%s", lat, lon)
         return None
 
@@ -179,6 +185,7 @@ def reverse_geocode(lat: float, lon: float) -> Optional[Dict[str, Any]]:
         if elapsed < _MIN_REQUEST_INTERVAL:
             time.sleep(_MIN_REQUEST_INTERVAL - elapsed)
 
+        response = None
         try:
             response = requests.get(
                 _NOMINATIM_URL,
@@ -194,17 +201,24 @@ def reverse_geocode(lat: float, lon: float) -> Optional[Dict[str, Any]]:
             response.raise_for_status()
             data = response.json()
 
+            if not isinstance(data, dict):
+                logger.warning("Unexpected Nominatim response type: %s", type(data).__name__)
+                return None
+
             if "error" in data:
                 logger.warning("Nominatim error: %s", data["error"])
                 return None
 
-            addr = data.get("address", {})
-            place_type = data.get("category", "")
+            raw_addr = data.get("address")
+            addr = raw_addr if isinstance(raw_addr, dict) else {}
+            display_name = data.get("display_name")
+            place_category = data.get("type")
+            place_type = data.get("category")
 
             result = {
-                "display_name": data.get("display_name", ""),
-                "place_category": data.get("type", ""),
-                "place_type": place_type,
+                "display_name": display_name if isinstance(display_name, str) else "",
+                "place_category": place_category if isinstance(place_category, str) else "",
+                "place_type": place_type if isinstance(place_type, str) else "",
                 "address": {
                     "road": addr.get("road"),
                     "city": next((addr[k] for k in _CITY_KEYS if addr.get(k)), None),
@@ -223,6 +237,9 @@ def reverse_geocode(lat: float, lon: float) -> Optional[Dict[str, Any]]:
             _last_request_time = time.time()
             logger.error("Reverse geocoding failed for (%s, %s): %s", lat, lon, exc)
             return None
+        finally:
+            if response is not None:
+                response.close()
 
 
 def format_location_text(
@@ -236,11 +253,13 @@ def format_location_text(
     two churches in different cities produce similar embeddings.
     """
     fallback = f"unknown location at coordinates {lat} {lon}"
-    if geocode_result is None:
+    if not isinstance(geocode_result, dict):
         return fallback
 
-    category = geocode_result.get("place_category", "").replace("_", " ")
-    place_type = geocode_result.get("place_type", "").replace("_", " ")
+    raw_category = geocode_result.get("place_category")
+    raw_place_type = geocode_result.get("place_type")
+    category = raw_category.replace("_", " ") if isinstance(raw_category, str) else ""
+    place_type = raw_place_type.replace("_", " ") if isinstance(raw_place_type, str) else ""
 
     parts: List[str] = []
     if category:
@@ -250,12 +269,15 @@ def format_location_text(
 
     # Resolve place name: try address[place_type] key, else first segment
     # of display_name (e.g. address["amenity"] = "St. Mary's Church")
-    pt_raw = geocode_result.get("place_type", "")
-    addr = geocode_result.get("address", {})
-    if pt_raw and addr.get(pt_raw):
-        parts.append(addr[pt_raw])
-    elif geocode_result.get("display_name"):
-        parts.append(geocode_result["display_name"].split(",")[0].strip())
+    pt_raw = raw_place_type if isinstance(raw_place_type, str) else ""
+    raw_addr = geocode_result.get("address")
+    addr = raw_addr if isinstance(raw_addr, dict) else {}
+    place_name = addr.get(pt_raw) if pt_raw else None
+    display_name = geocode_result.get("display_name")
+    if isinstance(place_name, str) and place_name.strip():
+        parts.append(place_name.strip())
+    elif isinstance(display_name, str) and display_name.strip():
+        parts.append(display_name.split(",")[0].strip())
 
     return " ".join(parts) if parts else fallback
 
