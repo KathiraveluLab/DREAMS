@@ -234,9 +234,11 @@
       // Handle both 0-1 and 0-100 scales. Check all scores together: on the
       // 0-100 scale an unlikely emotion can score below 1 too.
       const scale = Math.max(...Object.values(scores)) > 1 ? 100 : 1;
+      // Use the text model's names, so the same emotion is compared with itself
+      const textNames = { angry: 'anger', happy: 'joy', sad: 'sadness' };
       const normalized = {};
       for (const [emotion, score] of Object.entries(scores)) {
-        normalized[emotion] = Math.max(0, Math.min(1, score / scale));
+        normalized[textNames[emotion] || emotion] = Math.max(0, Math.min(1, score / scale));
       }
       return normalized;
     }

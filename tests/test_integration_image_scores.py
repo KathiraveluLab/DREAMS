@@ -29,5 +29,17 @@ def _normalize(scores):
 ])
 def test_all_scores_of_an_image_use_the_same_scale(scores):
     assert _normalize(scores) == pytest.approx(
-        {"happy": 0.95, "neutral": 0.041, "fear": 0.009, "disgust": 0.0}
+        {"joy": 0.95, "neutral": 0.041, "fear": 0.009, "disgust": 0.0}
     )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the page's script")
+def test_image_emotions_get_the_names_the_text_model_uses():
+    deepface = {
+        "angry": 10.0, "disgust": 2.0, "fear": 3.0, "happy": 50.0,
+        "sad": 20.0, "surprise": 5.0, "neutral": 10.0,
+    }
+    assert _normalize(deepface) == pytest.approx({
+        "anger": 0.1, "disgust": 0.02, "fear": 0.03, "joy": 0.5,
+        "sadness": 0.2, "surprise": 0.05, "neutral": 0.1,
+    })
