@@ -9,10 +9,10 @@ bp = Blueprint('auth', __name__)
 @bp.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
-        username = request.form.get('username')
-        email = request.form.get('email')
-        password = request.form.get('password')
-        
+        username = (request.form.get('username') or '').strip()
+        email = (request.form.get('email') or '').strip()
+        password = request.form.get('password') or ''
+
         mongo = current_app.mongo
 
         if not username or not email or not password:
@@ -46,21 +46,19 @@ def register():
 @bp.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        username = request.form.get('username')
-        password = request.form.get('password')
-        
-        
+        username = (request.form.get('username') or '').strip()
+        password = request.form.get('password') or ''
+
+        if not username or not password:
+            flash('Invalid username or password')
+            return redirect(url_for('auth.login'))
 
         mongo = current_app.mongo
         user_data = mongo.users.find_one({"username": username})
 
         if user_data:
             user = User(user_data)
-            
-            is_password_correct = user.check_password(password)
-            
-
-            if is_password_correct:
+            if user.check_password(password):
                 login_user(user, remember=True)
                 return redirect(url_for('dashboard.main'))
 
