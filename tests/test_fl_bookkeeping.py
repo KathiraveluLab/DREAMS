@@ -5,6 +5,7 @@ claims, finishes and releases correction documents in MongoDB.
 """
 import datetime
 import os
+import shutil
 import time
 from types import SimpleNamespace
 
@@ -368,3 +369,101 @@ def test_unhashable_corrected_labels_are_skipped_without_type_error(worker, app)
         assert doc["is_fl_processed"] is True
         assert doc["fl_status"] == "skipped"
         assert "fl_round_id" not in doc and "processing_started_at" not in doc
+
+
+def _add_production_model(marker):
+    """A production model that can be told apart from the one the round saves."""
+    os.makedirs(fl_worker.PRODUCTION_MODEL_DIR, exist_ok=True)
+    marker_path = os.path.join(fl_worker.PRODUCTION_MODEL_DIR, marker)
+    open(marker_path, "w").close()
+    return marker_path
+
+
+def _backups():
+    models_dir, name = os.path.split(fl_worker.PRODUCTION_MODEL_DIR)
+    return [entry for entry in os.listdir(models_dir) if entry.startswith(name + "_backup")]
+
+
+@pytest.fixture
+def stuck_backups(monkeypatch):
+    """Backups cannot be deleted while ``state['stuck']`` is True."""
+    state = {"stuck": True}
+    real_rmtree = shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if state["stuck"] and "_backup" in os.path.basename(path):
+            raise PermissionError(f"cannot delete {path}")
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(fl_worker.shutil, "rmtree", rmtree)
+    return state
+
+
+def test_corrections_are_finished_when_the_backup_cannot_be_deleted(worker, app, stuck_backups):
+    old_model = _add_production_model("old")
+    posts = app.mongo["posts"]
+    _add_corrections(posts)
+
+    fl_worker.run_federated_round(app=app)
+
+    assert os.path.isdir(fl_worker.PRODUCTION_MODEL_DIR)
+    assert not os.path.exists(old_model)
+    assert posts.count_documents({"is_fl_processed": True, "fl_status": "trained"}) == BATCH
+
+
+def test_stuck_backup_does_not_block_the_next_model(worker, app, stuck_backups):
+    _add_production_model("old")
+    posts = app.mongo["posts"]
+    _add_corrections(posts)
+    fl_worker.run_federated_round(app=app)
+    first_model = _add_production_model("first")
+    _add_corrections(posts)
+
+    fl_worker.run_federated_round(app=app)
+
+    assert not os.path.exists(first_model)
+    assert posts.count_documents({"is_fl_processed": True}) == 2 * BATCH
+
+
+def test_leftover_backups_are_deleted_by_a_later_round(worker, app, stuck_backups):
+    _add_production_model("old")
+    posts = app.mongo["posts"]
+    _add_corrections(posts)
+    fl_worker.run_federated_round(app=app)
+    assert _backups()
+
+    stuck_backups["stuck"] = False
+    _add_corrections(posts)
+    fl_worker.run_federated_round(app=app)
+
+    assert _backups() == []
+
+
+def test_backup_made_by_hand_is_kept(worker, app):
+    _add_production_model("old")
+    manual_backup = fl_worker.PRODUCTION_MODEL_DIR + "_backup_before_study"
+    os.makedirs(manual_backup)
+    _add_corrections(app.mongo["posts"])
+
+    fl_worker.run_federated_round(app=app)
+
+    assert _backups() == [os.path.basename(manual_backup)]
+
+
+def test_failed_swap_restores_the_old_model_and_requeues(worker, app, monkeypatch):
+    old_model = _add_production_model("old")
+    posts = app.mongo["posts"]
+    _add_corrections(posts)
+    real_rename = os.rename
+
+    def rename(src, dst):
+        if src == fl_worker.TEMP_MODEL_DIR:
+            raise OSError("cannot move the new model")
+        real_rename(src, dst)
+
+    monkeypatch.setattr(fl_worker.os, "rename", rename)
+
+    fl_worker.run_federated_round(app=app)
+
+    assert os.path.exists(old_model)
+    assert posts.count_documents({"is_fl_processed": False}) == BATCH
