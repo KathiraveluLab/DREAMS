@@ -214,3 +214,66 @@ def test_valid_session_object_id_loads_user(client, mock_mongo):
 
     assert response.status_code == 200
     mock_mongo.users.find_one.assert_called_once_with({'_id': ObjectId(user_oid)})
+
+
+def test_register_rejects_whitespace_only_username_or_email(client, mock_mongo):
+    for field in ('username', 'email'):
+        response = client.post(
+            '/auth/register',
+            data=_register_form(**{field: '   \t  '}),
+        )
+
+        assert response.status_code == 302
+        assert response.headers['Location'].endswith('/auth/register')
+        assert 'Please fill in all fields.' in _flashed_messages(client)
+
+    mock_mongo.users.find_one.assert_not_called()
+    mock_mongo.users.insert_one.assert_not_called()
+
+
+def test_register_strips_surrounding_whitespace_from_username_and_email(client, mock_mongo):
+    mock_mongo.users.find_one.return_value = None
+
+    response = client.post(
+        '/auth/register',
+        data=_register_form(username='  alice  ', email='  alice@example.com  '),
+    )
+
+    assert response.status_code == 302
+    assert response.headers['Location'].endswith('/auth/login')
+    stored = mock_mongo.users.insert_one.call_args[0][0]
+    assert stored['username'] == 'alice'
+    assert stored['email'] == 'alice@example.com'
+
+
+def test_login_strips_username_whitespace_and_succeeds(client, mock_mongo):
+    mock_mongo.users.find_one.return_value = {
+        '_id': 'abc123',
+        'username': 'alice',
+        'email': 'alice@example.com',
+        'password_hash': generate_password_hash('correct-horse'),
+    }
+
+    response = client.post(
+        '/auth/login',
+        data={'username': '  alice  ', 'password': 'correct-horse'},
+    )
+
+    assert response.status_code == 302
+    assert response.headers['Location'].endswith('/dashboard/')
+    mock_mongo.users.find_one.assert_called_once_with({'username': 'alice'})
+
+
+def test_login_with_blank_username_or_password_skips_db_lookup(client, mock_mongo):
+    for form in (
+        {'username': '   ', 'password': 'correct-horse'},
+        {'username': 'alice', 'password': ''},
+        {'username': 'alice'},
+    ):
+        response = client.post('/auth/login', data=form)
+        assert response.status_code == 302
+        assert response.headers['Location'].endswith('/auth/login')
+        assert 'Invalid username or password' in _flashed_messages(client)
+
+    mock_mongo.users.find_one.assert_not_called()
+
