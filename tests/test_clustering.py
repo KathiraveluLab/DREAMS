@@ -108,3 +108,81 @@ def test_keyword_extraction_strips_blip_artifacts_before_parsing(monkeypatch):
     seen.clear()
     assert keywords.extract_keywords_and_vectors('arafed araflane') == []
     assert seen == []
+
+
+def test_stored_numpy_array_embeddings_are_accepted():
+    doc = {
+        'positive_keywords': [
+            {'keyword': 'park', 'embedding': np.array([0.1, 0.2, 0.3])},
+            {'keyword': 'walk', 'embedding': np.array([0.4, 0.5, 0.6])},
+        ]
+    }
+
+    vectors, metadata = clustering.get_vectors_and_metadata(doc)
+
+    assert vectors.shape == (2, 3)
+    assert [m['keyword'] for m in metadata] == ['park', 'walk']
+
+
+def test_malformed_keyword_entries_and_invalid_embeddings_are_skipped():
+    seen = []
+
+    def tracking_embed(words):
+        seen.extend(words)
+        return np.ones((len(words), 2), dtype=float)
+
+    doc = {
+        'positive_keywords': [
+            None,
+            'not-a-dict',
+            {'keyword': 123, 'embedding': None},
+            {'keyword': '   ', 'embedding': []},
+            {'keyword': 'bad-str-vec', 'embedding': 'not-a-vector'},
+            {'keyword': 'nan-vec', 'embedding': [float('nan'), 1.0]},
+            {'keyword': 'valid-stored', 'embedding': [0.5, 0.5]},
+            {'keyword': 'needs-embed'},
+        ],
+        'negative_keywords': None,
+    }
+
+    vectors, metadata = clustering.get_vectors_and_metadata(doc, embed=tracking_embed)
+
+    assert seen == ['bad-str-vec', 'nan-vec', 'needs-embed']
+    assert vectors.shape == (4, 2)
+    assert [m['keyword'] for m in metadata] == [
+        'valid-stored',
+        'bad-str-vec',
+        'nan-vec',
+        'needs-embed',
+    ]
+
+
+def test_non_dict_document_returns_empty_vectors():
+    vectors, metadata = clustering.get_vectors_and_metadata(None)
+
+    assert len(vectors) == 0
+    assert metadata == []
+
+
+def test_batch_clustering_continues_when_one_user_extraction_fails(monkeypatch):
+    pytest.importorskip('hdbscan')
+    monkeypatch.setattr(clustering, '_embed_keywords', _fake_embed)
+
+    bad_doc = {
+        'user_id': 'broken-user',
+        'positive_keywords': [
+            {'keyword': 'a', 'embedding': [1.0, 2.0]},
+            {'keyword': 'b', 'embedding': [1.0, 2.0, 3.0]},  # mismatched dimensions
+        ],
+    }
+    good_doc = _doc()
+
+    collection = MagicMock()
+    collection.find.return_value = ['not-a-doc', bad_doc, good_doc]
+
+    clustering.cluster_keywords_for_all_users(collection)
+
+    collection.update_one.assert_called_once()
+    query, _ = collection.update_one.call_args[0]
+    assert query == {'user_id': 'alice'}
+
