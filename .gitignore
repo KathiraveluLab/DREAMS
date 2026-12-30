@@ -6,6 +6,7 @@ __pycache__/
 # temp python file for local settings
 dreams_app/temp.py
 data/*.sqlite
+data/chroma_db/
 
 # local custom models for sentiments Prediction
 local_model/
