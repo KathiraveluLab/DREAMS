@@ -1,3 +1,4 @@
+import glob
 import shutil
 import os
 import datetime
@@ -106,6 +107,18 @@ def _release_claims(posts, round_id):
         {'fl_round_id': round_id, 'is_fl_processed': 'processing'},
         {'$set': {'is_fl_processed': False}, '$unset': {'processing_started_at': '', 'fl_round_id': ''}}
     )
+
+
+def _delete_backups():
+    """Delete old model backups. A failure is only logged; a later round tries again."""
+    # Match only names this worker creates (round ids are 32 hex characters; older versions
+    # used plain "_backup"), so a copy somebody made by hand is never deleted.
+    prefix = glob.escape(PRODUCTION_MODEL_DIR) + "_backup"
+    for path in glob.glob(prefix) + glob.glob(prefix + "_" + "[0-9a-f]" * 32):
+        try:
+            shutil.rmtree(path)
+        except OSError as e:
+            logger.warning(f"Could not delete old model backup {path}: {e}")
 
 
 def run_federated_round(app=None):
@@ -258,7 +271,8 @@ def run_federated_round(app=None):
             if passed:
                 logger.info("Update Accepted! Promoting to Production...")
                 # ATOMIC SWAP using os.rename (instant on same filesystem)
-                backup_dir = PRODUCTION_MODEL_DIR + "_backup"
+                # Unique per round, so a backup that could not be deleted is never in the way
+                backup_dir = f"{PRODUCTION_MODEL_DIR}_backup_{round_id}"
                 
                 # Ensure parent directory exists
                 os.makedirs(os.path.dirname(PRODUCTION_MODEL_DIR), exist_ok=True)
@@ -266,16 +280,10 @@ def run_federated_round(app=None):
                 try:
                     # Step 1: Move current production to backup (atomic)
                     if os.path.exists(PRODUCTION_MODEL_DIR):
-                        if os.path.exists(backup_dir):
-                            shutil.rmtree(backup_dir)  # Clear old backup
                         os.rename(PRODUCTION_MODEL_DIR, backup_dir)
                     
                     # Step 2: Move temp to production (atomic)
                     os.rename(TEMP_MODEL_DIR, PRODUCTION_MODEL_DIR)
-                    
-                    # Step 3: Remove backup (safe, production already updated)
-                    if os.path.exists(backup_dir):
-                        shutil.rmtree(backup_dir)
                     
                     logger.info(f"SUCCESS: Central Model updated at {PRODUCTION_MODEL_DIR}")
                 except OSError as e:
@@ -285,6 +293,9 @@ def run_federated_round(app=None):
                         os.rename(backup_dir, PRODUCTION_MODEL_DIR)
                         logger.info("Restored previous production model from backup.")
                     raise
+
+                # Step 3: Remove backups. The new model is live, so this must not fail the round.
+                _delete_backups()
             else:
                 logger.warning("Update Rejected. Discarding changes.")
             
