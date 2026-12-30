@@ -30,8 +30,8 @@ class VectorStore:
         with self._lock:
             if self._initialized:
                 return
-            self._initialized = True
             if chromadb is None:
+                self._initialized = True
                 return
             try:
                 os.makedirs(self.persist_dir, exist_ok=True)
@@ -50,6 +50,8 @@ class VectorStore:
                         metadata={"description": "Location semantic embeddings"},
                     ),
                 }
+                # Set last, so a failed attempt is retried and other threads wait
+                self._initialized = True
                 logger.info(
                     f"Initialized ChromaDB at {self.persist_dir} with {len(self._collections)} collections"
                 )
