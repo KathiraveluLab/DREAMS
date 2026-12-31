@@ -162,3 +162,17 @@ def test_profile_ignores_non_string_chime_labels(client, mock_mongo, monkeypatch
 
     assert response.status_code == 200
     assert 'Hope' in response.get_data(as_text=True)
+
+
+def test_accept_button_is_only_shown_for_labels_that_can_be_saved(
+    client, mock_mongo, monkeypatch
+):
+    for label, can_accept in [('Hope', True), ('Uncategorized', False)]:
+        response = _profile_with_posts(client, mock_mongo, monkeypatch, [
+            _post(1, chime_analysis={'label': label, 'score': 0.0}),
+        ])
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert ('Accept Prediction' in html) == can_accept
+        assert 'Edit Prediction' in html
