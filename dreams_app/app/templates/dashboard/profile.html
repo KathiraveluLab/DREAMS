@@ -324,9 +324,11 @@
 
                     {% if not latest_post.corrected_label %}
                     <div class="d-flex gap-2" id="action-buttons-{{ latest_post._id }}">
+                        {% if chime_label in chime_labels %}
                         <button class="btn btn-success" onclick="acceptPrediction('{{ latest_post._id }}', '{{ chime_label }}')">
                             Accept Prediction
                         </button>
+                        {% endif %}
                         <button class="btn btn-outline-light" onclick="toggleEdit('{{ latest_post._id }}')">
                             Edit Prediction
                         </button>
