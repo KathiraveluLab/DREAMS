@@ -10,9 +10,11 @@ Validates timestamp ordering and detects temporal anomalies:
 
 import re
 from typing import List, Dict, Any, Optional, Tuple
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .reporter import ValidationIssue, Severity
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def validate_temporal(data: dict, strict_monotonic: bool = False) -> List[ValidationIssue]:
@@ -100,7 +102,7 @@ def _extract_timestamps(data: dict, parent_key: str = "") -> List[Dict[str, Any]
             # Check if this is a timestamp field
             if key.lower() in timestamp_fields:
                 ts = _parse_timestamp(value)
-                if ts or isinstance(value, str):
+                if ts or isinstance(value, str) or (isinstance(value, dict) and "$date" in value):
                     timestamps.append({
                         "timestamp": ts,
                         "location": location,
@@ -128,10 +130,21 @@ def _parse_timestamp(value: Any) -> Optional[datetime]:
     - Unix timestamps in seconds (int/float)
     - Unix timestamps in milliseconds (auto-detected)
     - datetime objects
+    - MongoDB Extended JSON dates, e.g. {"$date": "2024-01-01T00:00:00Z"}
     
     Returns:
         datetime object with timezone, or None if parsing fails
     """
+    # mongoexport and bson.json_util write dates as an object, not as plain text
+    if isinstance(value, dict) and "$date" in value:
+        value = value["$date"]
+        if isinstance(value, dict) and "$numberLong" in value:
+            # Canonical format: milliseconds since 1970, stored as text
+            try:
+                return _EPOCH + timedelta(milliseconds=int(value["$numberLong"]))
+            except (TypeError, ValueError, OverflowError):
+                return None
+    
     if isinstance(value, datetime):
         # Ensure timezone awareness
         if value.tzinfo is None:
