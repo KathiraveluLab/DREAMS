@@ -170,6 +170,37 @@ def test_unreadable_text_does_not_hide_an_ordering_error():
     assert len(_errors(data)) == 1
 
 
+# --- MongoDB exports write dates as {"$date": ...} ----------------------------------------
+
+
+@pytest.mark.parametrize("later, earlier", [
+    ({"$date": "2024-01-02T10:00:00Z"}, {"$date": "2024-01-01T10:00:00Z"}),
+    ({"$date": {"$numberLong": "1704189600000"}}, {"$date": {"$numberLong": "1704103200000"}}),
+], ids=["relaxed", "canonical"])
+def test_mongodb_dates_are_checked(later, earlier):
+    assert validate_temporal([{"timestamp": earlier}, {"timestamp": later}]) == []
+
+    errors = _errors([{"timestamp": later}, {"timestamp": earlier}])
+
+    assert len(errors) == 1
+    assert errors[0].message.startswith("Out-of-order")
+
+
+def test_future_mongodb_date_is_reported():
+    errors = _errors([{"timestamp": {"$date": "2099-01-01T00:00:00Z"}}])
+
+    assert len(errors) == 1
+    assert errors[0].message.startswith("Future timestamp")
+
+
+@pytest.mark.parametrize("value", ["nope", {"$numberLong": "nope"}, None])
+def test_unreadable_mongodb_date_is_a_warning(value):
+    issues = validate_temporal([{"timestamp": {"$date": value}}])
+
+    assert [i.severity for i in issues] == [Severity.WARNING]
+    assert "Unreadable timestamp" in issues[0].message
+
+
 # --- the shipped examples keep their results ----------------------------------------------
 
 
