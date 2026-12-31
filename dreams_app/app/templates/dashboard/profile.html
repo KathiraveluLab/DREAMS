@@ -322,7 +322,7 @@
                         {% endif %}
                     </div>
 
-                    {% if not latest_post.corrected_label %}
+                    {% if current_user.role == 'participant' and not latest_post.corrected_label %}
                     <div class="d-flex gap-2" id="action-buttons-{{ latest_post._id }}">
                         <button class="btn btn-success" onclick="acceptPrediction('{{ latest_post._id }}', '{{ chime_label }}')">
                             Accept Prediction
@@ -351,6 +351,11 @@
                 </div>
             </div>
         </div>
+        {% if current_user.role == 'participant' and has_earlier_posts %}
+        <a class="btn btn-outline-info" href="{{ url_for('dashboard.review_chime', before=latest_post._id) }}">
+            Review previous predictions
+        </a>
+        {% endif %}
     </section>
     {% endif %}
 
@@ -385,7 +390,8 @@
             },
             body: JSON.stringify({
                 post_id: postId,
-                corrected_label: label
+                corrected_label: label,
+                first_review: true
             })
         })
         .then(response => response.json())

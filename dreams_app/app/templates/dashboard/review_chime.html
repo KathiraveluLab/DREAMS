@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block title %}Review previous predictions{% endblock %}
+{% block content %}
+<main class="container py-5">
+    <div class="col-lg-7 mx-auto">
+        <a href="{{ url_for('dashboard.profile', target=current_user.participant_id) }}">Back to profile</a>
+        <h1 class="h3 my-4">Review previous predictions</h1>
+        {% if post %}
+        <article class="card p-4">
+            <time class="text-muted">{{ post.timestamp.strftime('%Y-%m-%d %H:%M') }} UTC</time>
+            <p class="lead my-3 text-break">{{ post.caption }}</p>
+            <p>CHIME prediction: <strong>{{ post.chime_analysis.label }}</strong></p>
+            <p class="form-text">
+                You can accept or correct up to {{ hourly_limit }} predictions per hour
+                across all entries. Skipping does not count.
+            </p>
+            <form id="feedback">
+                <label class="form-label" for="dimension">Keep the prediction or choose a different dimension</label>
+                <select class="form-select" id="dimension">
+                    {% for label in labels %}
+                    <option {% if label == post.chime_analysis.label %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                    <option value="None">None of these dimensions</option>
+                </select>
+                <p class="form-text">Saved feedback may be used to train the model.</p>
+                <button class="btn btn-primary" type="submit">Save feedback</button>
+                <a class="btn btn-link" id="skip" href="{{ url_for('dashboard.review_chime', before=post._id) }}">Skip for now</a>
+                <p class="text-danger mt-2 mb-0" role="alert" id="error"></p>
+            </form>
+        </article>
+        <script>
+            document.getElementById('feedback').addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const button = event.currentTarget.querySelector('button');
+                button.disabled = true;
+                const error = document.getElementById('error');
+                error.textContent = '';
+                try {
+                    const response = await fetch({{ url_for('dashboard.correct_chime') | tojson }}, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            post_id: {{ post._id | string | tojson }},
+                            corrected_label: document.getElementById('dimension').value,
+                            first_review: true
+                        })
+                    });
+                    const result = await response.json();
+                    if (response.ok && result.success) {
+                        window.location.replace(document.getElementById('skip').href);
+                        return;
+                    }
+                    error.textContent = response.status === 429
+                        ? 'Hourly limit reached. Your feedback was not saved. Try again later or skip for now.'
+                        : result.error;
+                    button.disabled = response.status === 409;
+                } catch {
+                    error.textContent = 'Could not confirm your feedback. Refresh the page and try again.';
+                    button.disabled = false;
+                }
+            });
+        </script>
+        {% else %}
+        <p>No earlier predictions to review.</p>
+        {% endif %}
+    </div>
+</main>
+{% endblock %}

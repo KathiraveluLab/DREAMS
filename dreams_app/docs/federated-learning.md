@@ -280,6 +280,17 @@ A low learning rate (1e-5) ensures the model nudges toward new data without forg
 
 ## API Reference
 
+### GET /dashboard/review_chime?before=<post_id>
+
+Participants can open **Review previous predictions** from their profile.
+The page shows the next unreviewed prediction before the specified entry,
+ordered by UTC timestamp and then post ID. The dashboard treats dates without
+a time zone as UTC and converts ISO timestamps with offsets to UTC. Entries
+without a usable timestamp are skipped. Both entries must belong to the
+signed-in participant. Entries without a CHIME prediction or a nonblank
+caption are skipped. Skipping an entry leaves it available on the next
+visit from the profile.
+
 ### POST /dashboard/correct_chime
 
 Submit a correction for a post's CHIME classification.
@@ -304,6 +315,12 @@ Submit a correction for a post's CHIME classification.
 - Triggers FL training if 50+ corrections pending.
 
 **Notes:**
+- Accepting and correcting predictions share a limit of 10 saves per participant
+  in a rolling hour across latest and older entries. Skipping does not count.
+  HTTP 429 leaves the entry unreviewed so the participant can retry later.
+- The dashboard sends the optional boolean `first_review` set to `true`.
+  The update only succeeds if the participant's post has no saved feedback.
+  A stale submission returns HTTP 409. Omitting the flag allows repeat corrections.
 - The backend relies on `current_user`/session identity, so no `user_id` value is required in the payload.
 
 ---
