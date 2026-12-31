@@ -196,6 +196,14 @@ def segment_timeline_fixed_windows(
     return segments
 
 
+def _elapsed_time(start: datetime, end: datetime) -> timedelta:
+    """Real time between two timestamps, also across a daylight saving change."""
+    # Python subtracts the wall-clock times when both timestamps share a tzinfo.
+    if start.utcoffset() is not None and end.utcoffset() is not None:
+        return end.astimezone(timezone.utc) - start.astimezone(timezone.utc)
+    return end - start
+
+
 def segment_timeline_by_gaps(
     timeline: EmotionTimeline,
     gap_threshold: timedelta
@@ -205,6 +213,8 @@ def segment_timeline_by_gaps(
     
     Identifies session boundaries or recording breaks. Each continuous sequence
     becomes a separate segment.
+
+    Aware timestamps use elapsed time. Naive timestamps use naive datetime arithmetic.
     
     Args:
         timeline: EmotionTimeline to split
@@ -217,6 +227,7 @@ def segment_timeline_by_gaps(
     Raises:
         TypeError: If arguments have wrong types
         ValueError: If gap_threshold <= 0
+        OverflowError: If UTC conversion exceeds datetime's range
     """
     if not isinstance(timeline, EmotionTimeline):
         raise TypeError(f"timeline must be an EmotionTimeline, got {type(timeline).__name__}")
@@ -234,7 +245,7 @@ def segment_timeline_by_gaps(
     for i in range(1, len(timeline.events)):
         prev_event = timeline.events[i - 1]
         curr_event = timeline.events[i]
-        gap = curr_event.timestamp - prev_event.timestamp
+        gap = _elapsed_time(prev_event.timestamp, curr_event.timestamp)
 
         if gap > gap_threshold:
             window = TimeWindow(

@@ -978,3 +978,36 @@ def test_gap_segmentation_assigns_sequential_indices_and_non_overlapping_subseco
         assert prev_window.end_time <= next_window.start_time
     _assert_preserves_events(timeline, segments)
 
+
+
+@pytest.mark.parametrize("tz", [timezone.utc, ZoneInfo("America/Anchorage")], ids=["utc", "local"])
+@pytest.mark.parametrize(
+    "start, elapsed_hours, segment_count",
+    [
+        (datetime(2026, 1, 15, 21, tzinfo=timezone.utc), 24.5, 2),
+        (datetime(2026, 3, 7, 21, tzinfo=timezone.utc), 23.5, 1),  # clocks go forward
+        (datetime(2026, 10, 31, 20, tzinfo=timezone.utc), 24.5, 2),  # clocks go back
+    ],
+    ids=["normal", "spring", "autumn"],
+)
+def test_gap_segmentation_uses_elapsed_time(tz, start, elapsed_hours, segment_count):
+    end = start + timedelta(hours=elapsed_hours)
+    events = tuple(EmotionEvent(time.astimezone(tz), "positive") for time in (start, end))
+    timeline = EmotionTimeline("clock-change", events)
+
+    segments = segment_timeline_by_gaps(timeline, timedelta(hours=24))
+
+    assert len(segments) == segment_count
+    _assert_preserves_events(timeline, segments)
+
+
+def test_gap_segmentation_does_not_convert_naive_timestamps():
+    start = datetime.min  # cannot be converted to UTC
+    events = tuple(
+        EmotionEvent(start + timedelta(hours=hours), "positive") for hours in (0, 24, 48.5)
+    )
+    timeline = EmotionTimeline("naive", events)
+
+    segments = segment_timeline_by_gaps(timeline, timedelta(hours=24))
+
+    assert [segment.events for _, segment in segments] == [events[:2], events[2:]]
