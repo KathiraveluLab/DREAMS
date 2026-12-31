@@ -107,10 +107,12 @@ The FL Worker performs:
 3. **Training**:
    - Freezes BERT base layers (preserves pre-trained knowledge).
    - Trains only the classifier head (lightweight, fast).
-   - Runs for 3 epochs with conservative learning rate (1e-5).
+   - Trains only the classifier head, for 10 epochs in batches of 8 (learning rate 1e-3).
+   - Mixes a small fixed set of replay examples into the training data, and keeps every fifth correction out of training.
 4. **Validation Gate**:
    - **Anchor Check**: Model must correctly classify at least 4 of the 5 basic examples.
    - **Improvement Check**: Model must correctly classify at least 50% of the training data.
+   - **Held-out Check**: On the corrections kept out of training, the new model must not do worse than the old one.
 5. **Deployment**:
    - If validation passes → Atomic swap to production folder.
    - If validation fails → Discard changes, log error.
@@ -152,7 +154,7 @@ All configuration is in `fl_worker.py`:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `BATCH_SIZE` | 50 | Number of corrections before training triggers |
-| `LEARNING_RATE` | 1e-5 | Conservative rate to preserve base knowledge |
+| `LEARNING_RATE` | 1e-3 | Step size for the classifier head (the base model is frozen) |
 | `EPOCHS` | 3 | Training iterations per round |
 | `BASE_MODEL_ID` | `ashh007/dreams-chime-bert` | HuggingFace model for initial load |
 
@@ -236,7 +238,7 @@ Only the classifier head is trained. The BERT base (pre-trained on 2000+ example
 
 ### 4. Conservative Learning Rate
 
-A low learning rate (1e-5) ensures the model nudges toward new data without forgetting old patterns.
+Only the classifier head is trained. Replay examples and the anchor check guard against forgetting old patterns.
 
 ---
 
