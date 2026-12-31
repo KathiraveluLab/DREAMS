@@ -1,4 +1,5 @@
 import math
+import numpy as np
 import pytest
 from dreams_app.core.extra.place_emotion_signature import (
     CHIME_DIMENSIONS,
@@ -121,19 +122,26 @@ class TestBuildPlaceSignature:
             None,
             'not-a-dict',
             {'Hope': None, 'Connectedness': 'bad', 'Identity': float('nan'), 'Meaning': float('inf'), 'Empowerment': True},
-            {'Hope': 0.8, 'Connectedness': 0.6},
+            {'Hope': 0.8, 'Connectedness': 0.6, 'Identity': None},
         ]
         sig = build_place_signature('mixed', visits)
-        assert sig.visit_count == 2
-        assert sig.chime_vector['Hope'] == pytest.approx(0.4)
-        assert sig.chime_vector['Connectedness'] == pytest.approx(0.3)
+        assert sig.visit_count == 1
+        assert sig.chime_vector['Hope'] == pytest.approx(0.8)
+        assert sig.chime_vector['Connectedness'] == pytest.approx(0.6)
         assert sig.chime_vector['Identity'] == 0.0
         assert sig.chime_vector['Meaning'] == 0.0
         assert sig.chime_vector['Empowerment'] == 0.0
         assert math.isfinite(sig.volatility)
 
+    def test_numpy_float32_scores_are_preserved(self):
+        visits = [{'Hope': np.float32(0.75), 'Connectedness': np.float64(0.5)}]
+        sig = build_place_signature('park', visits)
+        assert sig.visit_count == 1
+        assert sig.chime_vector['Hope'] == pytest.approx(0.75)
+        assert sig.chime_vector['Connectedness'] == pytest.approx(0.5)
+
     def test_all_malformed_visits_returns_empty_signature(self):
-        sig = build_place_signature('bad', [None, 123, 'invalid'])
+        sig = build_place_signature('bad', [None, 123, 'invalid', {'Hope': None}])
         assert sig.visit_count == 0
         assert sig.volatility == 0.0
         assert all(v == 0.0 for v in sig.chime_vector.values())
@@ -257,6 +265,16 @@ class TestDetectRecoveryAnchors:
         assert len(result) == 1
         assert result[0][0] == 'park'
         assert result[0][2] == 'Connectedness'
+
+    @pytest.mark.parametrize('bad_volatility', [float('nan'), float('inf'), float('-inf'), None])
+    def test_non_finite_volatility_signature_is_skipped(self, bad_volatility):
+        sig = PlaceEmotionSignature(
+            'unstable',
+            {'Hope': 0.95, 'Connectedness': 0.9},
+            visit_count=5,
+            volatility=bad_volatility,
+        )
+        assert detect_recovery_anchors({'unstable': sig}, threshold=0.0) == []
 
 
 class TestGetDominantChimeDimension:

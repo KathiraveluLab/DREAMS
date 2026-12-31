@@ -1,6 +1,7 @@
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 import math
+import numbers
 
 
 CHIME_DIMENSIONS = ['Connectedness', 'Hope', 'Identity', 'Meaning', 'Empowerment']
@@ -22,12 +23,18 @@ class PlaceEmotionSignature:
     volatility: float = 0.0
 
 
+def _to_finite_float(value) -> Optional[float]:
+    """Return a finite float for real numbers (including NumPy scalars), else None."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    score = float(value)
+    return score if math.isfinite(score) else None
+
+
 def _safe_score(value) -> float:
     """Return a finite float score, defaulting invalid or non-finite values to 0.0."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    score = float(value)
-    return score if math.isfinite(score) else 0.0
+    score = _to_finite_float(value)
+    return score if score is not None else 0.0
 
 
 def build_place_signature(
@@ -37,10 +44,15 @@ def build_place_signature(
     """
     Aggregate per-visit CHIME dicts into a single PlaceEmotionSignature.
 
-    Missing or non-numeric dimensions in any visit default to 0.0.
+    Visits without any valid finite CHIME dimension score are skipped.
+    Missing or non-numeric dimensions in partial visits default to 0.0.
     Volatility is the RMS of per-dimension population std-devs.
     """
-    valid_results = [r for r in (chime_results or []) if isinstance(r, dict)]
+    valid_results = [
+        r for r in (chime_results or [])
+        if isinstance(r, dict)
+        and any(_to_finite_float(r.get(dim)) is not None for dim in CHIME_DIMENSIONS)
+    ]
     if not valid_results:
         return PlaceEmotionSignature(
             place_type=place_type,
@@ -122,9 +134,12 @@ def detect_recovery_anchors(
         if sig.visit_count < min_visits:
             continue
 
+        volatility = _to_finite_float(sig.volatility)
+        if volatility is None:
+            continue
+
         best_dim = max(anchor_dimensions, key=lambda d: _safe_score(sig.chime_vector.get(d)))
         best_score = _safe_score(sig.chime_vector.get(best_dim))
-        volatility = _safe_score(sig.volatility)
         anchor_score = best_score * max(0.0, 1.0 - volatility)
 
         if anchor_score >= threshold:
