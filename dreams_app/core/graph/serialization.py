@@ -29,6 +29,18 @@ class SerializedPayload:
     schema_version: str
     fingerprint: str
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.data, dict):
+            raise TypeError(f"data must be a dict, got {type(self.data).__name__}")
+        if not isinstance(self.schema_version, str):
+            raise TypeError(
+                f"schema_version must be a str, got {type(self.schema_version).__name__}"
+            )
+        if not isinstance(self.fingerprint, str):
+            raise TypeError(
+                f"fingerprint must be a str, got {type(self.fingerprint).__name__}"
+            )
+
     def to_json(self) -> str:
         return json.dumps({
             'schema_version': self.schema_version,
@@ -39,10 +51,45 @@ class SerializedPayload:
     @classmethod
     def from_json(cls, json_str: str) -> 'SerializedPayload':
         parsed = json.loads(json_str)
+        if not isinstance(parsed, dict):
+            raise ValueError(
+                f"SerializedPayload JSON must be an object, got {type(parsed).__name__}"
+            )
+        missing = [
+            key for key in ('data', 'schema_version', 'fingerprint')
+            if key not in parsed
+        ]
+        if missing:
+            raise ValueError(
+                f"SerializedPayload JSON missing required fields: {', '.join(missing)}"
+            )
+        data = parsed['data']
+        schema_version = parsed['schema_version']
+        fingerprint = parsed['fingerprint']
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"SerializedPayload 'data' must be an object, got {type(data).__name__}"
+            )
+        if not isinstance(schema_version, str):
+            raise ValueError(
+                f"SerializedPayload 'schema_version' must be a string, got {type(schema_version).__name__}"
+            )
+        if not isinstance(fingerprint, str):
+            raise ValueError(
+                f"SerializedPayload 'fingerprint' must be a string, got {type(fingerprint).__name__}"
+            )
         return cls(
-            data=parsed['data'],
-            schema_version=parsed['schema_version'],
-            fingerprint=parsed['fingerprint'],
+            data=data,
+            schema_version=schema_version,
+            fingerprint=fingerprint,
+        )
+
+
+def _validate_schema_version(payload: SerializedPayload) -> None:
+    if payload.schema_version != SCHEMA_VERSION:
+        raise ValueError(
+            f"Unsupported schema_version: {payload.schema_version!r} "
+            f"(expected {SCHEMA_VERSION!r})"
         )
 
 
@@ -84,6 +131,7 @@ class EmotionTimelineSerializer:
     def deserialize(payload: SerializedPayload) -> EmotionTimeline:
         if not isinstance(payload, SerializedPayload):
             raise TypeError(f"Expected SerializedPayload, got {type(payload).__name__}")
+        _validate_schema_version(payload)
 
         data = payload.data
         events: List[EmotionEvent] = []
@@ -143,6 +191,7 @@ class EpisodeSerializer:
     def deserialize(payload: SerializedPayload) -> Episode:
         if not isinstance(payload, SerializedPayload):
             raise TypeError(f"Expected SerializedPayload, got {type(payload).__name__}")
+        _validate_schema_version(payload)
 
         data = payload.data
         events: List[EmotionEvent] = []
@@ -202,6 +251,7 @@ class TemporalNarrativeGraphSerializer:
     def deserialize(payload: SerializedPayload) -> TemporalNarrativeGraph:
         if not isinstance(payload, SerializedPayload):
             raise TypeError(f"Expected SerializedPayload, got {type(payload).__name__}")
+        _validate_schema_version(payload)
 
         data = payload.data
 

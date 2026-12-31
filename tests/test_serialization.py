@@ -56,6 +56,36 @@ class TestSerializedPayload:
         assert restored.schema_version == payload.schema_version
         assert restored.fingerprint == payload.fingerprint
 
+    @pytest.mark.parametrize(
+        "raw_json",
+        [
+            "[]",
+            "null",
+            "123",
+            '"text"',
+            "{}",
+            '{"data": {}, "schema_version": "1.0"}',
+            '{"data": [], "schema_version": "1.0", "fingerprint": "abc"}',
+            '{"data": {}, "schema_version": 1, "fingerprint": "abc"}',
+            '{"data": {}, "schema_version": "1.0", "fingerprint": null}',
+        ],
+    )
+    def test_from_json_rejects_malformed_payloads(self, raw_json: str) -> None:
+        with pytest.raises(ValueError):
+            SerializedPayload.from_json(raw_json)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"data": [], "schema_version": "1.0", "fingerprint": "abc"},
+            {"data": {}, "schema_version": 1, "fingerprint": "abc"},
+            {"data": {}, "schema_version": "1.0", "fingerprint": 123},
+        ],
+    )
+    def test_init_rejects_invalid_field_types(self, kwargs: dict) -> None:
+        with pytest.raises(TypeError):
+            SerializedPayload(**kwargs)
+
 
 class TestEmotionTimelineSerializer:
     
@@ -249,3 +279,23 @@ class TestTemporalNarrativeGraphSerializer:
         restored = TemporalNarrativeGraphSerializer.deserialize(payload)
 
         assert [e.weight for e in restored.edges] == [1.0]
+
+
+@pytest.mark.parametrize(
+    "serializer",
+    [
+        EmotionTimelineSerializer,
+        EpisodeSerializer,
+        TemporalNarrativeGraphSerializer,
+    ],
+)
+def test_serializers_reject_unsupported_schema_version(serializer) -> None:
+    payload = SerializedPayload(
+        data={},
+        schema_version="99.0",
+        fingerprint="abc123",
+    )
+
+    with pytest.raises(ValueError, match="Unsupported schema_version"):
+        serializer.deserialize(payload)
+
