@@ -19,7 +19,6 @@ Flask>=3.0.0
 Flask-Login>=0.6.0
 pymongo>=4.17.0
 python-dotenv>=1.0.0
-mongomock>=4.3.0
 
 # Development
 black>=23.0.0
