@@ -83,6 +83,21 @@ pip install -r requirements-cpu.txt
 pytest
 ```
 
+### Set up MongoDB
+The app needs a running MongoDB server. Copy the example settings file:
+```bash
+cp dreams_app/.env.example dreams_app/.env
+```
+Then set `MONGO_URI` in `dreams_app/.env`. For a local server:
+```text
+MONGO_URI=mongodb://localhost:27017
+```
+
+### Download the spaCy model used for keyword extraction
+```bash
+python -m spacy download en_core_web_sm
+```
+
 ### Start the Flask server in debug mode
 ```bash
 flask --app "dreams_app.app:create_app()" run --debug
