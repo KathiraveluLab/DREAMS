@@ -91,6 +91,9 @@ def worker(monkeypatch, tmp_path):
         optim=SimpleNamespace(AdamW=FakeOptimizer),
     )
     monkeypatch.setattr(fl_worker, "torch", fake_torch)
+    # Bookkeeping tests look at which corrections reach the model, one pass each.
+    monkeypatch.setattr(fl_worker, "REPLAY_EXAMPLES", [])
+    monkeypatch.setattr(fl_worker, "EPOCHS", 1)
     monkeypatch.setattr(fl_worker, "AutoConfig", SimpleNamespace(from_pretrained=lambda _id: SimpleNamespace(label2id=LABELS)))
     monkeypatch.setattr(
         fl_worker,
@@ -314,7 +317,7 @@ def test_unrecognized_labels_and_missing_captions_are_skipped(worker, app):
 
     fl_worker.run_federated_round(app=app)
 
-    assert worker["tokenized"] == ["valid one", "valid two"]
+    assert sorted(worker["tokenized"]) == ["valid one", "valid two"]
     for doc_id in ids[:2]:
         doc = posts.find_one({"_id": doc_id})
         assert doc["is_fl_processed"] is True
@@ -360,7 +363,7 @@ def test_unhashable_corrected_labels_are_skipped_without_type_error(worker, app)
 
     fl_worker.run_federated_round(app=app)
 
-    assert worker["tokenized"] == ["valid post"]
+    assert sorted(worker["tokenized"]) == ["valid post"]
     trained = posts.find_one({"_id": ids[0]})
     assert trained["is_fl_processed"] is True and trained["fl_status"] == "trained"
 

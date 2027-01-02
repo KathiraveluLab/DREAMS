@@ -2,6 +2,7 @@ import glob
 import shutil
 import os
 import datetime
+import random
 import uuid
 from dreams_app.app import create_app
 from dreams_app.core.logger import setup_logger
@@ -31,7 +32,27 @@ PRODUCTION_MODEL_DIR = os.path.join(BASE_DIR, "models", "production_chime_model"
 TEMP_MODEL_DIR = os.path.join(BASE_DIR, "models", "temp_training_artifact")
 
 BATCH_SIZE = 50
-LEARNING_RATE = 1e-5 # Conservative learning rate
+# Only the classifier head is trained, so it needs a larger step than full fine-tuning
+LEARNING_RATE = 1e-3
+EPOCHS = 10
+MINIBATCH_SIZE = 8
+# Every fifth correction is kept out of training, to compare the new model with the old one
+HOLDOUT_EVERY = 5
+
+# Mixed into every training round so the head is not pulled towards one batch of
+# corrections. They must differ from ANCHOR_EXAMPLES, which stay unseen.
+REPLAY_EXAMPLES = [
+    {"text": "I felt close to my family tonight.", "label": "Connectedness"},
+    {"text": "My friends stayed with me when I needed them.", "label": "Connectedness"},
+    {"text": "Things can get better for me.", "label": "Hope"},
+    {"text": "I am looking forward to next week.", "label": "Hope"},
+    {"text": "I am learning who I really am.", "label": "Identity"},
+    {"text": "I am more than my past.", "label": "Identity"},
+    {"text": "Helping others gives my days a reason.", "label": "Meaning"},
+    {"text": "This work matters to me.", "label": "Meaning"},
+    {"text": "I made that decision for myself.", "label": "Empowerment"},
+    {"text": "I can handle this on my own terms.", "label": "Empowerment"},
+]
 
 # "Anchor Set": 5 obvious examples that MUST remain correct (Prevent catastrophic forgetting)
 ANCHOR_EXAMPLES = [
@@ -95,6 +116,17 @@ def validate_model(model, tokenizer, training_samples, label2id):
         return False
 
     return True
+
+def _count_correct(model, tokenizer, samples):
+    """Return how many (text, label_id) samples the model predicts correctly."""
+    model.eval()
+    correct = 0
+    with torch.no_grad():
+        for text, label_idx in samples:
+            inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True)
+            correct += torch.argmax(model(**inputs).logits).item() == label_idx
+    return correct
+
 
 def _utcnow():
     # Timezone-aware UTC, matching the timestamps written by the dashboard routes.
@@ -241,20 +273,28 @@ def run_federated_round(app=None):
             logger.debug("Base layers frozen. Training classifier head only.")
             
             # 3. Training Loop
+            held_out = training_data[HOLDOUT_EVERY - 1::HOLDOUT_EVERY]
+            train_data = [s for i, s in enumerate(training_data, 1) if i % HOLDOUT_EVERY]
+            baseline_correct = _count_correct(model, tokenizer, held_out) if held_out else 0
+
+            samples = train_data + [
+                (e["text"], label2id[e["label"]]) for e in REPLAY_EXAMPLES if e["label"] in label2id
+            ]
+            shuffler = random.Random(0)
+
             model.train()
             optimizer = torch.optim.AdamW(model.classifier.parameters(), lr=LEARNING_RATE)
-            
-            texts = [item[0] for item in training_data]
-            labels_tensor = torch.tensor([item[1] for item in training_data])
-            inputs = tokenizer(texts, padding=True, truncation=True, return_tensors="pt")
 
-            EPOCHS = 3
             for epoch in range(EPOCHS):
-                optimizer.zero_grad()
-                outputs = model(**inputs, labels=labels_tensor)
-                loss = outputs.loss
-                loss.backward()
-                optimizer.step()
+                shuffler.shuffle(samples)
+                for start in range(0, len(samples), MINIBATCH_SIZE):
+                    batch = samples[start:start + MINIBATCH_SIZE]
+                    inputs = tokenizer([text for text, _ in batch], padding=True, truncation=True, return_tensors="pt")
+                    labels_tensor = torch.tensor([label_idx for _, label_idx in batch])
+                    optimizer.zero_grad()
+                    loss = model(**inputs, labels=labels_tensor).loss
+                    loss.backward()
+                    optimizer.step()
                 logger.info(f"[Epoch {epoch+1}/{EPOCHS}] Loss: {loss.item():.4f}")
 
             # 4. Save to TEMP
@@ -265,7 +305,11 @@ def run_federated_round(app=None):
             logger.debug(f"Model saved to temp directory: {TEMP_MODEL_DIR}")
 
             # 5. Validation Gate
-            passed = validate_model(model, tokenizer, training_data, label2id)
+            passed = validate_model(model, tokenizer, train_data, label2id)
+            if passed and held_out:
+                new_correct = _count_correct(model, tokenizer, held_out)
+                logger.info(f"[Held-out Check] Before: {baseline_correct}/{len(held_out)}, after: {new_correct}/{len(held_out)}")
+                passed = new_correct >= baseline_correct
 
             fl_status = 'trained' if passed else 'rejected'
             if passed:
