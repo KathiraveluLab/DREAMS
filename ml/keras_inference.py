@@ -14,6 +14,7 @@ Outputs JSON to stdout with emotion predictions.
 import json
 import sys
 import os
+import traceback
 from pathlib import Path
 
 # Set up paths
@@ -174,5 +175,7 @@ if __name__ == "__main__":
         result = analyze_image(image_path)
         print(json.dumps(result))
     except Exception:
+        # The server logs stderr when this script fails.
+        traceback.print_exc()
         print(json.dumps({"error": "Inference failed"}))
         sys.exit(1)
