@@ -38,8 +38,12 @@ def _clean_text(text: str) -> str:
         r'\U0001F300-\U0001F5FF'     # symbols & pictographs
         r'\U0001F680-\U0001F6FF'     # transport & map
         r'\U0001F1E0-\U0001F1FF'     # flags
-        r'\U00002702-\U000027B0'
-        r'\U000024C2-\U0001F251'
+        r'\U000024C2'                # circled M
+        r'\U000025A0-\U000027BF'     # shapes, misc symbols & dingbats
+        r'\U00002900-\U0000297F'     # arrows
+        r'\U00002B00-\U00002BFF'     # more arrows & stars
+        r'\U00003030\U0000303D\U00003297\U00003299'  # Japanese symbols used as emoji
+        r'\U0001F000-\U0001F251'     # tiles, cards & enclosed characters
         r'\U0000200d'                # zero-width joiner
         r'\U0000fe0f]+', ' ', text)
     # Remove hashtags but keep the word
