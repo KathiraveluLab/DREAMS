@@ -144,6 +144,9 @@ def _verify_sha256(path, expected_sha256, artifact_name):
 
 
 def _download_verified(url, path, expected_sha256, artifact_name):
+    if not expected_sha256:
+        raise RuntimeError(f"{artifact_name} SHA-256 checksum is required before download")
+
     torch.hub.download_url_to_file(url, path)
     try:
         _verify_sha256(path, expected_sha256, artifact_name)
@@ -261,7 +264,10 @@ def classify_scene(image_path):
         model, labels = _load_model()
     except Exception as e:
         logger.warning("Scene classification model loading failed: %s — returning unknown fallback", e)
-        return _DEFAULT_SCENE_RESULT.copy()
+        return {
+            **_DEFAULT_SCENE_RESULT,
+            "scene_raw_top3": [],
+        }
 
     # Pipeline stability improvement: image preprocessing failure fallback
     try:
@@ -269,7 +275,10 @@ def classify_scene(image_path):
         input_tensor = preprocess(img).unsqueeze(0)  # add batch dimension
     except Exception as e:
         logger.warning("Scene classification image preprocessing failed for %s: %s — returning unknown fallback", image_path, e)
-        return _DEFAULT_SCENE_RESULT.copy()
+        return {
+            **_DEFAULT_SCENE_RESULT,
+            "scene_raw_top3": [],
+        }
 
     # Pipeline stability improvement: inference failure fallback
     try:
@@ -278,7 +287,10 @@ def classify_scene(image_path):
             probabilities = torch.nn.functional.softmax(output[0], dim=0)
     except Exception as e:
         logger.warning("Scene classification inference failed for %s: %s — returning unknown fallback", image_path, e)
-        return _DEFAULT_SCENE_RESULT.copy()
+        return {
+            **_DEFAULT_SCENE_RESULT,
+            "scene_raw_top3": [],
+        }
 
     # Get top 3 predictions
     top3_prob, top3_idx = torch.topk(probabilities, 3)
