@@ -94,7 +94,7 @@ Each correction is stored in the `posts` collection with:
 
 ### Step 3: Training Trigger
 
-After each correction is saved, the route counts how many documents still have `is_fl_processed: False`. When the queue reaches 50 and the `fl_training_lock` document is free, the handler atomically flips the lock, launches the worker in a daemon thread, and immediately returns to the browser. If another training round is already running, the lock acquisition fails and the correction simply remains in the queue until the next round.
+After each correction is saved, the route counts how many documents still have `is_fl_processed: False`. Corrections left in `processing` for more than an hour, for example by a round that stopped early, are counted too, and the next round puts them back in the queue. If that round never released the lock, the next one can start two hours after it began. When the queue reaches 50 and the `fl_training_lock` document is free, the handler atomically flips the lock, launches the worker in a daemon thread, and immediately returns to the browser. If another training round is already running, the lock acquisition fails and the correction simply remains in the queue until the next round.
 
 ### Step 4: Model Training
 

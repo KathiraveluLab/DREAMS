@@ -649,14 +649,20 @@ def _maybe_trigger_fl_training(app):
     """
     FL_BATCH_SIZE = app.config.get('FL_BATCH_SIZE', 50)
     LOCK_TIMEOUT_HOURS = 2  # If lock is older than this, assume it's stale
+    STALE_CLAIM_HOURS = 1  # Keep in step with the stale-claim cleanup in fl_worker.py
     
     with app.app_context():
         mongo = app.mongo
         
-        # Quick count check
+        # Quick count check. Claims left behind by a stopped round count too: the worker
+        # puts them back in the queue, but only once a new round has been started.
+        stale_claim_threshold = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=STALE_CLAIM_HOURS)
         pending_count = mongo['posts'].count_documents({
             'corrected_label': {'$exists': True},
-            'is_fl_processed': False
+            '$or': [
+                {'is_fl_processed': False},
+                {'is_fl_processed': 'processing', 'processing_started_at': {'$lt': stale_claim_threshold}}
+            ]
         })
         
         if pending_count < FL_BATCH_SIZE:
