@@ -231,11 +231,12 @@
 
     // Emotion processing functions
     function normalizeImageScores(scores) {
+      // Handle both 0-1 and 0-100 scales. Check all scores together: on the
+      // 0-100 scale an unlikely emotion can score below 1 too.
+      const scale = Math.max(...Object.values(scores)) > 1 ? 100 : 1;
       const normalized = {};
       for (const [emotion, score] of Object.entries(scores)) {
-        // Handle both 0-1 and 0-100 scales
-        const normalizedScore = score > 1 ? score / 100 : score;
-        normalized[emotion] = Math.max(0, Math.min(1, normalizedScore));
+        normalized[emotion] = Math.max(0, Math.min(1, score / scale));
       }
       return normalized;
     }
