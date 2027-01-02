@@ -1,8 +1,7 @@
 # dreams_app/analytics/episode_proximity.py
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Tuple
 
 from .emotion_episode import Episode
 
@@ -10,6 +9,7 @@ from .emotion_episode import Episode
 __all__ = [
     'ProximityRelation',
     'compute_temporal_overlap',
+    'compute_temporal_gap',
     'are_episodes_adjacent',
     'classify_episode_proximity',
 ]
@@ -21,6 +21,11 @@ class ProximityRelation(Enum):
     DISJOINT = "disjoint"
 
 
+def _coordinate(ts: datetime) -> datetime:
+    """Convert aware timestamps to UTC so elapsed time is accurate across DST."""
+    return ts.astimezone(timezone.utc) if ts.utcoffset() is not None else ts
+
+
 def compute_temporal_overlap(
     episode_a: Episode,
     episode_b: Episode
@@ -29,23 +34,27 @@ def compute_temporal_overlap(
         raise TypeError(f"episode_a must be an Episode, got {type(episode_a).__name__}")
     if not isinstance(episode_b, Episode):
         raise TypeError(f"episode_b must be an Episode, got {type(episode_b).__name__}")
-    
-    overlap_start = max(episode_a.start_time, episode_b.start_time)
-    overlap_end = min(episode_a.end_time, episode_b.end_time)
-    
+
+    start_a = _coordinate(episode_a.start_time)
+    end_a = _coordinate(episode_a.end_time)
+    start_b = _coordinate(episode_b.start_time)
+    end_b = _coordinate(episode_b.end_time)
+
+    duration_a = (end_a - start_a).total_seconds()
+    duration_b = (end_b - start_b).total_seconds()
+
+    if duration_a == 0.0 and duration_b == 0.0:
+        return 1.0 if start_a == start_b else 0.0
+
+    overlap_start = max(start_a, start_b)
+    overlap_end = min(end_a, end_b)
+
     if overlap_start >= overlap_end:
         return 0.0
-    
+
     overlap_duration = (overlap_end - overlap_start).total_seconds()
-    
-    duration_a = episode_a.duration()
-    duration_b = episode_b.duration()
-    
-    if duration_a == 0.0 and duration_b == 0.0:
-        return 1.0 if episode_a.start_time == episode_b.start_time else 0.0
-    
     min_duration = min(duration_a, duration_b) if min(duration_a, duration_b) > 0 else max(duration_a, duration_b)
-    
+
     return overlap_duration / min_duration
 
 
@@ -57,14 +66,19 @@ def compute_temporal_gap(
         raise TypeError(f"episode_a must be an Episode, got {type(episode_a).__name__}")
     if not isinstance(episode_b, Episode):
         raise TypeError(f"episode_b must be an Episode, got {type(episode_b).__name__}")
-    
-    if episode_a.end_time <= episode_b.start_time:
-        gap = (episode_b.start_time - episode_a.end_time).total_seconds()
-    elif episode_b.end_time <= episode_a.start_time:
-        gap = (episode_a.start_time - episode_b.end_time).total_seconds()
+
+    start_a = _coordinate(episode_a.start_time)
+    end_a = _coordinate(episode_a.end_time)
+    start_b = _coordinate(episode_b.start_time)
+    end_b = _coordinate(episode_b.end_time)
+
+    if end_a <= start_b:
+        gap = (start_b - end_a).total_seconds()
+    elif end_b <= start_a:
+        gap = (start_a - end_b).total_seconds()
     else:
         gap = 0.0
-    
+
     return max(0.0, gap)
 
 

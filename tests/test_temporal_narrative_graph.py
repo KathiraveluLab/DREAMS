@@ -172,6 +172,45 @@ class TestEpisodeProximity:
         )
         overlap = compute_temporal_overlap(episode, episode)
         assert overlap == 1.0
+
+    def test_overlap_identical_zero_duration_episodes_is_one(self, base_time: datetime):
+        ep1 = Episode(start_time=base_time, end_time=base_time, events=())
+        ep2 = Episode(start_time=base_time, end_time=base_time, events=())
+        ep_other = Episode(
+            start_time=base_time + timedelta(seconds=10),
+            end_time=base_time + timedelta(seconds=10),
+            events=(),
+        )
+        assert compute_temporal_overlap(ep1, ep2) == 1.0
+        assert classify_episode_proximity(ep1, ep2) == ProximityRelation.OVERLAPPING
+        assert compute_temporal_overlap(ep1, ep_other) == 0.0
+
+    def test_compute_temporal_gap_exported_in_all(self):
+        from dreams_app.core.graph import episode_proximity
+
+        assert "compute_temporal_gap" in episode_proximity.__all__
+
+    def test_gap_and_overlap_use_elapsed_time_across_dst_spring_forward(self):
+        from datetime import timezone
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            anchorage = ZoneInfo("America/Anchorage")
+        except ZoneInfoNotFoundError:
+            pytest.skip("IANA timezone data is unavailable")
+
+        # 2026-03-08 02:00 AKST jumps to 03:00 AKDT (1 hour elapsed from 01:30 to 03:30 local).
+        t0 = datetime(2026, 3, 8, 9, 30, tzinfo=timezone.utc).astimezone(anchorage)
+        t1 = (t0.astimezone(timezone.utc) + timedelta(minutes=30)).astimezone(anchorage)
+        t2 = (t1.astimezone(timezone.utc) + timedelta(hours=1)).astimezone(anchorage)
+        t3 = (t2.astimezone(timezone.utc) + timedelta(minutes=30)).astimezone(anchorage)
+
+        ep1 = Episode(start_time=t0, end_time=t1, events=())
+        ep2 = Episode(start_time=t2, end_time=t3, events=())
+
+        assert compute_temporal_gap(ep1, ep2) == 3600.0
+        assert are_episodes_adjacent(ep1, ep2, timedelta(hours=1))
+        assert classify_episode_proximity(ep1, ep2, timedelta(hours=1)) == ProximityRelation.ADJACENT
     
     def test_overlap_no_overlap(self, base_time: datetime):
         ep1 = Episode(
