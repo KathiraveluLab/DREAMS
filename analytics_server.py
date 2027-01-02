@@ -41,8 +41,8 @@ cache = StructuralCache(store)
 _PERCEPTUAL_DEPS_AVAILABLE = True
 _PERCEPTUAL_DEPS_ERROR = None
 try:
-    from PIL import Image
     import numpy as np
+    from dreams_app.core.image_loading import open_upright
     from ml.latest_emotion_model import estimate_emotion_from_image, compare_image_estimates
 except ImportError as e:
     _PERCEPTUAL_DEPS_AVAILABLE = False
@@ -1124,7 +1124,7 @@ def api_perceptual_emotion(image_path: str):
         if full_path is None:
             return jsonify({'error': f'Image not found: {image_path}'}), 404
 
-        img = Image.open(full_path).convert('RGB')
+        img = open_upright(full_path)
         img_array = np.array(img).astype(np.float32) / 255.0
         
         estimate = estimate_emotion_from_image(img_array)
@@ -1154,8 +1154,8 @@ def api_compare_images():
     try:
         images_dir = Path(__file__).parent / "images"
         
-        img_a = Image.open(images_dir / "download.jpeg").convert('RGB')
-        img_b = Image.open(images_dir / "download (1).jpeg").convert('RGB')
+        img_a = open_upright(images_dir / "download.jpeg")
+        img_b = open_upright(images_dir / "download (1).jpeg")
         
         array_a = np.array(img_a).astype(np.float32) / 255.0
         array_b = np.array(img_b).astype(np.float32) / 255.0
