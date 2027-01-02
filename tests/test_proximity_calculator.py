@@ -7,7 +7,9 @@ import pytest
 import math
 from dreams_app.core.extra.proximity_calculator import (
     categorical_proximity,
+    graded_categorical_proximity,
     linguistic_similarity,
+    graded_linguistic_similarity,
     cultural_similarity,
     composite_proximity,
     normalize_geographic_distance,
@@ -54,6 +56,9 @@ class TestCategoricalProximity:
         assert categorical_proximity('', 'church') == 0.0
         assert categorical_proximity('church', '') == 0.0
         assert categorical_proximity('', '') == 0.0
+        assert categorical_proximity(' ', 'church') == 0.0
+        assert categorical_proximity(' ', ' ') == 0.0
+        assert categorical_proximity('\t', '\t') == 0.0
 
 
 class TestLinguisticSimilarity:
@@ -85,6 +90,9 @@ class TestLinguisticSimilarity:
         assert linguistic_similarity('', 'english') == 0.0
         assert linguistic_similarity('english', '') == 0.0
         assert linguistic_similarity('', '') == 0.0
+        assert linguistic_similarity(' ', 'english') == 0.0
+        assert linguistic_similarity(' ', ' ') == 0.0
+        assert linguistic_similarity('\t', '\t') == 0.0
 
 
 class TestCulturalSimilarity:
@@ -136,6 +144,10 @@ class TestCulturalSimilarity:
         tags1 = [' european ', 'catholic']
         tags2 = ['european', ' catholic ']
         assert cultural_similarity(tags1, tags2) == 1.0
+
+    def test_whitespace_only_tags_are_ignored(self):
+        """Whitespace-only tags should not count as tags."""
+        assert cultural_similarity([' ', 'european'], ['european']) == 1.0
 
 
 class TestCompositeProximity:
@@ -307,6 +319,17 @@ class TestCompositeProximity:
         # Only type and language count: (0.4*1 + 0.15*0) / 0.55
         assert composite_proximity(place1, place2) == pytest.approx(0.4 / 0.55)
 
+    def test_whitespace_only_values_are_treated_as_missing(self):
+        """Whitespace-only attributes carry no information."""
+        assert composite_proximity(
+            {'type': ' ', 'language': 'english'},
+            {'type': '\t', 'language': 'spanish'},
+        ) == 0.0
+        assert composite_proximity(
+            {'type': 'church', 'language': ' ', 'cultural_tags': [' ']},
+            {'type': 'hospital', 'language': '\t', 'cultural_tags': ['\t']},
+        ) == 0.0
+
     def test_geo_proximity_alone_is_used_when_nothing_else_is_known(self):
         place1 = {'geo_proximity': 0.4}
         place2 = {'geo_proximity': 0.4}
@@ -435,3 +458,267 @@ class TestClusterPlacesDBSCAN:
         with pytest.raises(ValueError, match="min_samples must be at least 1"):
             cluster_places_dbscan([], eps=0.4, min_samples=0)
 
+
+class TestGradedCategoricalProximity:
+    """Opt-in graded place-type proximity (place-family taxonomy)."""
+
+    def test_same_type_is_perfect_match(self):
+        assert graded_categorical_proximity('church', 'church') == 1.0
+        assert graded_categorical_proximity('Restaurant', ' restaurant ') == 1.0
+
+    def test_related_faith_places_are_graded(self):
+        assert graded_categorical_proximity('church', 'mosque') == pytest.approx(0.75)
+        assert graded_categorical_proximity('church', 'temple') == pytest.approx(0.75)
+        assert graded_categorical_proximity('mosque', 'synagogue') == pytest.approx(0.75)
+        assert graded_categorical_proximity('church', 'cathedral') == pytest.approx(0.75)
+
+    def test_same_family_different_subfamily(self):
+        assert graded_categorical_proximity('park', 'beach') == pytest.approx(0.5)
+        assert graded_categorical_proximity('park', 'forest') == pytest.approx(0.5)
+        assert graded_categorical_proximity('cafe', 'restaurant') == pytest.approx(0.5)
+        assert graded_categorical_proximity('hospital', 'pharmacy') == pytest.approx(0.5)
+
+    def test_same_subfamily_is_closer_than_same_family(self):
+        assert graded_categorical_proximity('park', 'garden') == pytest.approx(0.75)
+        assert graded_categorical_proximity('beach', 'lake') == pytest.approx(0.75)
+        assert graded_categorical_proximity('cafe', 'coffee_shop') == pytest.approx(0.75)
+        assert graded_categorical_proximity('clinic', 'hospital') == pytest.approx(0.75)
+
+    def test_unrelated_types_score_zero(self):
+        assert graded_categorical_proximity('church', 'park') == 0.0
+        assert graded_categorical_proximity('church', 'restaurant') == 0.0
+        assert graded_categorical_proximity('hospital', 'park') == 0.0
+        assert graded_categorical_proximity('school', 'museum') == 0.0
+
+    def test_dreams_scene_categories_match_their_family(self):
+        assert graded_categorical_proximity('faith_community', 'church') == pytest.approx(0.5)
+        assert graded_categorical_proximity('faith_community', 'mosque') == pytest.approx(0.5)
+        assert graded_categorical_proximity(
+            'clinical_or_institutional', 'hospital'
+        ) == pytest.approx(0.5)
+        assert graded_categorical_proximity(
+            'outdoor_or_wilderness', 'beach'
+        ) == pytest.approx(0.5)
+        assert graded_categorical_proximity(
+            'residential_or_transitional', 'shelter_or_dropin'
+        ) == pytest.approx(0.5)
+        assert graded_categorical_proximity('faith_community', 'park') == 0.0
+
+    def test_benchmark_place_types_are_in_the_taxonomy(self):
+        assert graded_categorical_proximity('museum', 'theater') == pytest.approx(0.75)
+        assert graded_categorical_proximity('school', 'university') == pytest.approx(0.75)
+        assert graded_categorical_proximity('library', 'school') == pytest.approx(0.5)
+        assert graded_categorical_proximity('gym', 'hospital') == pytest.approx(0.5)
+        assert graded_categorical_proximity('bank', 'atm') == pytest.approx(0.75)
+        assert graded_categorical_proximity('pharmacy', 'hospital') == pytest.approx(0.5)
+
+    def test_normalization_and_aliases(self):
+        assert graded_categorical_proximity('Coffee Shop', 'cafe') == pytest.approx(0.75)
+        assert graded_categorical_proximity('place-of-worship', 'church') == pytest.approx(0.75)
+        assert graded_categorical_proximity('gymnasium', 'gym') == pytest.approx(0.75)
+
+    def test_unknown_types_only_match_themselves(self):
+        assert graded_categorical_proximity('spaceport', 'spaceport') == 1.0
+        assert graded_categorical_proximity('spaceport', 'church') == 0.0
+        assert graded_categorical_proximity('spaceport', 'starport') == 0.0
+
+    def test_empty_inputs_score_zero(self):
+        assert graded_categorical_proximity('', 'church') == 0.0
+        assert graded_categorical_proximity('church', '') == 0.0
+        assert graded_categorical_proximity('', '') == 0.0
+        assert graded_categorical_proximity(' ', ' ') == 0.0
+        assert graded_categorical_proximity('\t', '\t') == 0.0
+        assert categorical_proximity(' ', ' ', graded=True) == 0.0
+
+    def test_symmetry(self):
+        pairs = [
+            ('church', 'mosque'),
+            ('park', 'beach'),
+            ('park', 'garden'),
+            ('cafe', 'restaurant'),
+            ('hospital', 'pharmacy'),
+            ('faith_community', 'church'),
+            ('church', 'park'),
+            ('spaceport', 'church'),
+        ]
+        for a, b in pairs:
+            assert graded_categorical_proximity(a, b) == pytest.approx(
+                graded_categorical_proximity(b, a)
+            )
+
+    def test_opt_in_flag_leaves_default_behavior_unchanged(self):
+        assert categorical_proximity('church', 'mosque') == 0.0
+        assert categorical_proximity('church', 'mosque', graded=True) == pytest.approx(0.75)
+        assert categorical_proximity('park', 'beach') == 0.0
+        assert categorical_proximity('park', 'beach', graded=True) == pytest.approx(0.5)
+        assert categorical_proximity('church', 'temple') == 0.5
+        assert categorical_proximity('church', 'temple', graded=True) == pytest.approx(0.75)
+
+
+class TestGradedLinguisticSimilarity:
+    """Opt-in graded language-family similarity."""
+
+    def test_same_language_is_perfect_match(self):
+        assert graded_linguistic_similarity('portuguese', 'portuguese') == 1.0
+        assert graded_linguistic_similarity('English', ' english ') == 1.0
+        assert graded_linguistic_similarity('es', 'spanish') == 1.0
+
+    def test_same_branch_is_close(self):
+        assert graded_linguistic_similarity('spanish', 'portuguese') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('spanish', 'french') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('english', 'german') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('russian', 'polish') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('hindi', 'bengali') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('tamil', 'malayalam') == pytest.approx(0.7)
+
+    def test_same_family_different_branch_is_lower(self):
+        assert graded_linguistic_similarity('english', 'spanish') == pytest.approx(0.3)
+        assert graded_linguistic_similarity('portuguese', 'russian') == pytest.approx(0.3)
+        assert graded_linguistic_similarity('hindi', 'spanish') == pytest.approx(0.3)
+        assert graded_linguistic_similarity('tamil', 'telugu') == pytest.approx(0.3)
+        assert graded_linguistic_similarity('yupik', 'inupiaq') == pytest.approx(0.3)
+
+    def test_unrelated_families_score_zero(self):
+        assert graded_linguistic_similarity('english', 'mandarin') == 0.0
+        assert graded_linguistic_similarity('spanish', 'arabic') == 0.0
+        assert graded_linguistic_similarity('english', 'tamil') == 0.0
+
+    def test_codes_and_aliases(self):
+        assert graded_linguistic_similarity('es', 'pt') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('en', 'de') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('zh', 'yue') == pytest.approx(0.7)
+        assert graded_linguistic_similarity('chinese', 'cantonese') == pytest.approx(0.7)
+        assert graded_linguistic_similarity("Yup'ik", 'esu') == 1.0
+        assert graded_linguistic_similarity('iñupiaq', 'inupiaq') == 1.0
+
+    def test_unknown_languages_only_match_themselves(self):
+        assert graded_linguistic_similarity('klingon', 'klingon') == 1.0
+        assert graded_linguistic_similarity('klingon', 'spanish') == 0.0
+        assert graded_linguistic_similarity('klingon', 'elvish') == 0.0
+
+    def test_empty_inputs_score_zero(self):
+        assert graded_linguistic_similarity('', 'english') == 0.0
+        assert graded_linguistic_similarity('english', '') == 0.0
+        assert graded_linguistic_similarity('', '') == 0.0
+        assert graded_linguistic_similarity(' ', ' ') == 0.0
+        assert graded_linguistic_similarity('\t', '\t') == 0.0
+        assert linguistic_similarity(' ', ' ', graded=True) == 0.0
+
+    def test_symmetry(self):
+        pairs = [
+            ('spanish', 'portuguese'),
+            ('english', 'spanish'),
+            ('english', 'mandarin'),
+            ('es', 'pt'),
+            ('tamil', 'telugu'),
+            ('klingon', 'spanish'),
+        ]
+        for a, b in pairs:
+            assert graded_linguistic_similarity(a, b) == pytest.approx(
+                graded_linguistic_similarity(b, a)
+            )
+
+    def test_opt_in_flag_leaves_default_behavior_unchanged(self):
+        assert linguistic_similarity('spanish', 'portuguese') == 0.0
+        assert linguistic_similarity(
+            'spanish', 'portuguese', graded=True
+        ) == pytest.approx(0.7)
+        assert linguistic_similarity('english', 'spanish') == 0.0
+        assert linguistic_similarity(
+            'english', 'spanish', graded=True
+        ) == pytest.approx(0.3)
+
+
+class TestGradedCompositeProximity:
+    """composite_proximity(graded=True) integration."""
+
+    def test_default_composite_is_unchanged(self):
+        church = {'type': 'church', 'language': 'spanish'}
+        mosque = {'type': 'mosque', 'language': 'portuguese'}
+        assert composite_proximity(church, mosque) == 0.0
+
+    def test_graded_categorical_only(self):
+        church = {'type': 'church'}
+        mosque = {'type': 'mosque'}
+        assert composite_proximity(church, mosque, graded=True) == pytest.approx(0.75)
+        assert composite_proximity(church, {'type': 'park'}, graded=True) == 0.0
+
+    def test_graded_language_only(self):
+        place1 = {'language': 'spanish'}
+        place2 = {'language': 'portuguese'}
+        assert composite_proximity(place1, place2, graded=True) == pytest.approx(0.7)
+
+    def test_graded_weighted_sum(self):
+        place1 = {
+            'type': 'church',
+            'language': 'spanish',
+            'cultural_tags': ['christian'],
+            'geo_proximity': 0.5,
+        }
+        place2 = {
+            'type': 'mosque',
+            'language': 'portuguese',
+            'cultural_tags': ['christian'],
+            'geo_proximity': 0.5,
+        }
+        # 0.3*0.5 + 0.4*0.75 + 0.15*0.7 + 0.15*1.0 = 0.705
+        assert composite_proximity(place1, place2, graded=True) == pytest.approx(0.705)
+
+    def test_graded_renormalises_over_known_dimensions(self):
+        place1 = {'type': 'church', 'language': 'spanish'}
+        place2 = {'type': 'mosque', 'language': 'portuguese'}
+        # (0.4*0.75 + 0.15*0.7) / (0.4 + 0.15) = 0.405 / 0.55
+        assert composite_proximity(place1, place2, graded=True) == pytest.approx(
+            0.405 / 0.55
+        )
+
+    def test_graded_is_symmetric(self):
+        place1 = {
+            'type': 'park',
+            'language': 'english',
+            'cultural_tags': ['outdoor'],
+            'geo_proximity': 0.2,
+        }
+        place2 = {
+            'type': 'beach',
+            'language': 'german',
+            'cultural_tags': ['outdoor', 'water'],
+            'geo_proximity': 0.8,
+        }
+        assert composite_proximity(place1, place2, graded=True) == pytest.approx(
+            composite_proximity(place2, place1, graded=True)
+        )
+
+    def test_graded_missing_dimensions_behave_like_default(self):
+        assert composite_proximity({}, {}, graded=True) == 0.0
+        assert composite_proximity(
+            {'type': 'church'}, {'type': 'church'}, graded=True
+        ) == pytest.approx(1.0)
+        assert composite_proximity(
+            {'geo_proximity': 0.4}, {'geo_proximity': 0.4}, graded=True
+        ) == pytest.approx(0.4)
+
+    def test_whitespace_only_language_is_treated_as_missing(self):
+        """A park and a beach still score 0.5 when language is whitespace-only."""
+        place1 = {'type': 'park', 'language': ' '}
+        place2 = {'type': 'beach', 'language': ' '}
+        assert composite_proximity(place1, place2, graded=True) == pytest.approx(0.5)
+        assert composite_proximity(
+            {'type': 'park'}, {'type': 'beach'}, graded=True
+        ) == pytest.approx(0.5)
+
+
+class TestGradedClusterPlacesDBSCAN:
+    """cluster_places_dbscan(graded=True) uses graded similarity."""
+
+    def test_graded_flag_changes_clustering(self):
+        places = [
+            {'type': 'church', 'language': 'spanish', 'geo_proximity': 0.5},
+            {'type': 'mosque', 'language': 'portuguese', 'geo_proximity': 0.5},
+            {'type': 'park', 'language': 'english', 'geo_proximity': 0.5},
+        ]
+        assert cluster_places_dbscan(places, eps=0.4, min_samples=2) == [-1, -1, -1]
+        labels = cluster_places_dbscan(places, eps=0.4, min_samples=2, graded=True)
+        assert labels[0] == labels[1]
+        assert labels[0] >= 0
+        assert labels[2] == -1
