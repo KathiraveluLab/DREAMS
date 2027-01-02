@@ -1,4 +1,5 @@
 import math
+import numpy as np
 import pytest
 from dreams_app.core.extra.place_emotion_signature import (
     CHIME_DIMENSIONS,
@@ -116,6 +117,35 @@ class TestBuildPlaceSignature:
         assert sig.chime_vector['Hope'] == 0.8
         assert sig.chime_vector['Connectedness'] == 0.0
 
+    def test_malformed_visits_and_non_finite_scores_are_sanitized(self):
+        visits = [
+            None,
+            'not-a-dict',
+            {'Hope': None, 'Connectedness': 'bad', 'Identity': float('nan'), 'Meaning': float('inf'), 'Empowerment': True},
+            {'Hope': 0.8, 'Connectedness': 0.6, 'Identity': None},
+        ]
+        sig = build_place_signature('mixed', visits)
+        assert sig.visit_count == 1
+        assert sig.chime_vector['Hope'] == pytest.approx(0.8)
+        assert sig.chime_vector['Connectedness'] == pytest.approx(0.6)
+        assert sig.chime_vector['Identity'] == 0.0
+        assert sig.chime_vector['Meaning'] == 0.0
+        assert sig.chime_vector['Empowerment'] == 0.0
+        assert math.isfinite(sig.volatility)
+
+    def test_numpy_float32_scores_are_preserved(self):
+        visits = [{'Hope': np.float32(0.75), 'Connectedness': np.float64(0.5)}]
+        sig = build_place_signature('park', visits)
+        assert sig.visit_count == 1
+        assert sig.chime_vector['Hope'] == pytest.approx(0.75)
+        assert sig.chime_vector['Connectedness'] == pytest.approx(0.5)
+
+    def test_all_malformed_visits_returns_empty_signature(self):
+        sig = build_place_signature('bad', [None, 123, 'invalid', {'Hope': None}])
+        assert sig.visit_count == 0
+        assert sig.volatility == 0.0
+        assert all(v == 0.0 for v in sig.chime_vector.values())
+
 
 class TestChimeProximity:
 
@@ -154,6 +184,17 @@ class TestChimeProximity:
         low_visit_sig = PlaceEmotionSignature('rare', {'Hope': 0.9, 'Connectedness': 0.8, 'Identity': 0.3, 'Meaning': 0.5, 'Empowerment': 0.4}, visit_count=1)
         assert chime_proximity(church_sig, low_visit_sig, min_visits=2) == 0.5
         assert chime_proximity(church_sig, low_visit_sig, min_visits=1) != 0.5
+
+    def test_identical_vectors_never_exceed_one(self):
+        vec = {'Connectedness': 0.7, 'Hope': 0.7, 'Identity': 0.7, 'Meaning': 0.7, 'Empowerment': 0.7}
+        sig = PlaceEmotionSignature('park', vec, visit_count=2)
+        score = chime_proximity(sig, sig)
+        assert 0.0 <= score <= 1.0
+
+    def test_non_numeric_scores_in_signature_do_not_crash(self):
+        sig_a = PlaceEmotionSignature('a', {'Hope': 0.8, 'Connectedness': None}, visit_count=2)
+        sig_b = PlaceEmotionSignature('b', {'Hope': 0.8, 'Connectedness': float('nan')}, visit_count=2)
+        assert chime_proximity(sig_a, sig_b) == pytest.approx(1.0)
 
 
 class TestDetectRecoveryAnchors:
@@ -215,6 +256,26 @@ class TestDetectRecoveryAnchors:
         scores = {r[0]: r[1] for r in result}
         assert scores.get('stable', 0) > scores.get('volatile', 0)
 
+    def test_empty_anchor_dimensions_returns_empty_list(self, signatures):
+        assert detect_recovery_anchors(signatures, anchor_dimensions=[], threshold=0.0) == []
+
+    def test_non_numeric_scores_in_anchors_do_not_crash(self):
+        sig = PlaceEmotionSignature('park', {'Hope': None, 'Connectedness': 0.8}, visit_count=3, volatility=0.1)
+        result = detect_recovery_anchors({'park': sig}, threshold=0.5)
+        assert len(result) == 1
+        assert result[0][0] == 'park'
+        assert result[0][2] == 'Connectedness'
+
+    @pytest.mark.parametrize('bad_volatility', [float('nan'), float('inf'), float('-inf'), None])
+    def test_non_finite_volatility_signature_is_skipped(self, bad_volatility):
+        sig = PlaceEmotionSignature(
+            'unstable',
+            {'Hope': 0.95, 'Connectedness': 0.9},
+            visit_count=5,
+            volatility=bad_volatility,
+        )
+        assert detect_recovery_anchors({'unstable': sig}, threshold=0.0) == []
+
 
 class TestGetDominantChimeDimension:
 
@@ -237,3 +298,9 @@ class TestGetDominantChimeDimension:
         dim, score = get_dominant_chime_dimension(church_sig)
         assert dim == 'Hope'
         assert score > 0.8
+
+    def test_dominant_dimension_handles_none_and_non_numeric_scores(self):
+        sig = PlaceEmotionSignature('mixed', {'Hope': None, 'Connectedness': 'bad', 'Meaning': 0.7}, visit_count=2)
+        dim, score = get_dominant_chime_dimension(sig)
+        assert dim == 'Meaning'
+        assert score == 0.7
