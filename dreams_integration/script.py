@@ -1,5 +1,6 @@
 import os
 import json
+from gridfs.errors import NoFile
 from app.db import users_col, samples_col, results_col, fs
 
 
@@ -15,9 +16,23 @@ AUDIO_EXTS = {".mp3", ".wav"}
 
 
 
-def store_file_gridfs(path):
+def store_file_gridfs(path, stored_id=None):
+    """Store a file and return its id. Return stored_id if that is already the same file."""
+    filename = os.path.basename(path)
     with open(path, "rb") as f:
-        return fs.put(f, filename=os.path.basename(path))
+        if stored_id is not None:
+            try:
+                stored = fs.get(stored_id)
+                if (
+                    stored.filename == filename
+                    and stored.length == os.path.getsize(path)
+                    and stored.read() == f.read()
+                ):
+                    return stored_id
+            except NoFile:
+                pass
+            f.seek(0)
+        return fs.put(f, filename=filename)
 
 def read_text_file(path):
     with open(path, "r", encoding="utf-8") as f:
@@ -53,8 +68,8 @@ def migrate():
 
             print(f"  📦 Sample: {sample}")
 
-            image_id = None
-            audio_id = None
+            image_path = None
+            audio_path = None
             transcript = None
             transcript_fallback = None
             description = ""
@@ -66,12 +81,10 @@ def migrate():
                 ext = ext.lower()
 
                 if ext in IMAGE_EXTS:
-                    image_id = store_file_gridfs(path)
-                    print(f"    🖼 Image stored: {file}")
+                    image_path = path
 
                 elif ext in AUDIO_EXTS:
-                    audio_id = store_file_gridfs(path)
-                    print(f"    🔊 Audio stored: {file}")
+                    audio_path = path
 
                 elif ext == ".txt":
                     if name.startswith("transcript"):
@@ -90,6 +103,16 @@ def migrate():
                 transcript = transcript_fallback
                 print("    📄 Transcript loaded (clip* fallback)")
 
+            old = samples_col.find_one({"person_id": person, "sample_id": sample}) or {}
+            image_id = None
+            audio_id = None
+            if image_path:
+                image_id = store_file_gridfs(image_path, old.get("image_id"))
+                print(f"    🖼 Image stored: {os.path.basename(image_path)}")
+            if audio_path:
+                audio_id = store_file_gridfs(audio_path, old.get("audio_id"))
+                print(f"    🔊 Audio stored: {os.path.basename(audio_path)}")
+
             samples_col.update_one(
                 {"person_id": person, "sample_id": sample},
                 {
@@ -104,6 +127,11 @@ def migrate():
                 },
                 upsert=True
             )
+
+            # The sample points to the new files now, so the ones they replaced can go
+            for old_id, new_id in ((old.get("image_id"), image_id), (old.get("audio_id"), audio_id)):
+                if old_id is not None and new_id is not None and old_id != new_id:
+                    fs.delete(old_id)
 
            
             analysis_dirs = [
