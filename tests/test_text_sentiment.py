@@ -116,6 +116,22 @@ def test_model_gets_the_end_of_a_long_caption(monkeypatch):
     assert options == {"truncation": True, "max_length": 512}
 
 
+# --- cleaning removes emoji but keeps the words ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "caption",
+    ["今天和家人在一起很开心", "家族と一緒で嬉しい", "가족과 함께라서 행복해요", "Dinner with 奶奶 made me happy"],
+)
+def test_cleaning_keeps_letters_of_every_script(caption):
+    assert ts._clean_text(caption) == caption
+
+
+@pytest.mark.parametrize("emoji", ["😊", "❤️", "☀️", "⭐", "➡️", "⤴️", "Ⓜ️", "🀄", "🆗", "🈶", "㊗️", "🇮🇳"])
+def test_cleaning_still_removes_emoji(emoji):
+    assert ts._clean_text(f"good {emoji} day") == "good day"
+
+
 # --- the keyword fallback sees words next to punctuation -------------------------------------
 
 
