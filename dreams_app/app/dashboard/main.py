@@ -332,6 +332,7 @@ def profile(target):
         positive_words=positive_words,
         negative_words=negative_words,
         thematics=thematics,
+        chime_labels=list(VALID_CHIME_LABELS),
         user_id=str(target_user_id),
         latest_post=latest_post,
         has_earlier_posts=len(user_posts) > 1,
