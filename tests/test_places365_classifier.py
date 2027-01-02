@@ -200,3 +200,61 @@ def test_mapped_label_needs_its_own_confidence(sample_image_path, scores, expect
     assert result["scene_type"] == expected_type
     assert result["scene_confidence"] == expected_confidence
     assert len(result["scene_raw_top3"]) == 3
+
+
+@pytest.mark.parametrize("checksum", [None, ""])
+def test_download_verified_checks_checksum_before_downloading(tmp_path, checksum):
+    target = tmp_path / "weights.pth.tar"
+    with patch.object(places365_classifier.torch.hub, "download_url_to_file") as mock_dl:
+        with pytest.raises(RuntimeError, match="SHA-256 checksum is required before download"):
+            places365_classifier._download_verified(
+                "https://example.invalid/weights.pth.tar",
+                str(target),
+                checksum,
+                "Places365 model weights",
+            )
+
+    mock_dl.assert_not_called()
+    assert not target.exists()
+
+
+def test_download_verified_keeps_valid_file_and_removes_invalid_file(tmp_path):
+    import hashlib
+
+    content = b"fake-weights"
+    valid_sha = hashlib.sha256(content).hexdigest()
+    target = tmp_path / "weights.pth.tar"
+
+    def write_file(_url, path):
+        with open(path, "wb") as f:
+            f.write(content)
+
+    with patch.object(
+        places365_classifier.torch.hub, "download_url_to_file", side_effect=write_file
+    ):
+        places365_classifier._download_verified(
+            "https://example.invalid/weights.pth.tar",
+            str(target),
+            valid_sha,
+            "Places365 model weights",
+        )
+        assert target.exists()
+
+        with pytest.raises(RuntimeError, match="SHA-256 checksum verification failed"):
+            places365_classifier._download_verified(
+                "https://example.invalid/weights.pth.tar",
+                str(target),
+                "0" * 64,
+                "Places365 model weights",
+            )
+        assert not target.exists()
+
+
+def test_fallback_scene_result_does_not_share_mutable_list(sample_image_path):
+    with patch.object(places365_classifier, "_load_model", side_effect=RuntimeError("boom")):
+        first = places365_classifier.classify_scene(sample_image_path)
+        first["scene_raw_top3"].append({"label": "polluted", "confidence": 1.0})
+        second = places365_classifier.classify_scene(sample_image_path)
+
+    assert second["scene_raw_top3"] == []
+    assert places365_classifier._DEFAULT_SCENE_RESULT["scene_raw_top3"] == []
