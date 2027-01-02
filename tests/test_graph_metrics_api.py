@@ -157,6 +157,46 @@ class TestGraphMetricsEndpoint:
             assert data['user_id'] == user_id
             assert 'metrics' in data
 
+    @pytest.mark.parametrize(
+        "second_time", [datetime(2026, 1, 1, 12), "2026-01-01T04:00:00-08:00"]
+    )
+    def test_equal_instants_use_post_id_for_tied_emotions(
+        self, app, client, second_time
+    ):
+        mongomock = pytest.importorskip("mongomock")
+        from dreams_app.core.pipeline import DreamsPipeline
+
+        posts = mongomock.MongoClient().db.posts
+        app.mongo = _mock_database(posts)
+        _login_as_admin(app, client)
+        app.dreams_pipeline = DreamsPipeline()
+
+        # The first episode has a tied vote. Insert the higher ID first and
+        # give the last episode the lowest ID to check that time still wins.
+        for post_id, timestamp, label in [
+            (3, second_time, "negative"),
+            (2, datetime(2026, 1, 1, 12), "positive"),
+            (4, datetime(2026, 1, 6, 12), "neutral"),
+            (1, datetime(2026, 1, 11, 12), "positive"),
+        ]:
+            posts.insert_one(
+                {
+                    "_id": post_id,
+                    "user_id": "alice",
+                    "timestamp": timestamp,
+                    "sentiment": {"label": label},
+                }
+            )
+
+        response = client.get("/api/analytics/graph-metrics/alice")
+        assert response.status_code == 200
+        metrics = response.get_json()["metrics"]
+        labels = [node["emotion_label"] for node in metrics["node_metrics"]]
+        assert labels == ["positive", "neutral", "positive"]
+        cycles = metrics["pattern_analysis"]["emotional_cycles"]
+        assert len(cycles) == 1
+        assert set(cycles[0]) == {"positive", "neutral"}
+
     def test_response_has_all_sections(self, app, client):
         user_id = 'test_user_002'
         posts = _make_mock_posts(user_id, count=6)

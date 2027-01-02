@@ -47,10 +47,9 @@ def graph_metrics(user_id: str):
 
         mongo = current_app.mongo['posts']
 
-        # Fetch posts sorted chronologically
-        user_posts = list(
-            mongo.find({'user_id': user_id}).sort('timestamp', 1)
-        )
+        # Match the profile's tie-breaker. The timeline's stable sort preserves
+        # ID order for timestamps that represent the same instant after UTC conversion.
+        user_posts = list(mongo.find({"user_id": user_id}).sort("_id", 1))
 
         if not user_posts:
             return jsonify({
