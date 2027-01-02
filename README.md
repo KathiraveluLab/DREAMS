@@ -1,4 +1,5 @@
 # DREAMS
+
 Digitization for Recovery: Exploring Arts with Mining for Societal well-being.
 
 DREAMS is an extension of the Beehive project, focused on exploring time and ordering across photo memories to better understand personal recovery journeys. The goal is to build tools that help track and analyze visual narratives over time using data mining and intelligent processing.
@@ -16,7 +17,6 @@ DREAMS is an extension of the Beehive project, focused on exploring time and ord
 
 - Beehive: [github.com/KathiraveluLab/beehive](https://github.com/KathiraveluLab/Beehive)
 - DREAMS: [github.com/KathiraveluLab/DREAMS](https://github.com/KathiraveluLab/DREAMS)
-
 
 ## Repository Structure
 
@@ -50,40 +50,55 @@ DREAMS/
 ├── dreams_integration/          # Integration & experimental code
 ├── tests/                      # Unit and integration tests
 │
+├── requirements-cpu.txt        # CPU-only Python dependencies
+├── requirements-dev.txt        # Development and testing dependencies
 ├── requirements.txt            # Python dependencies
 ├── pytest.ini                  # Pytest configuration
 └── README.md                   # Project documentation
 ```
- 
+
 ## Installation and Setup
 
 ### Clone the repository
+
 ```bash
 git clone https://github.com/KathiraveluLab/DREAMS.git
 cd DREAMS
 ```
 
 ### (Optional but recommended) Create and activate a virtual environment
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 ```
 
 ### Install the required dependencies
+
 ```bash
 pip install -r requirements.txt
 ```
+
 #### For CPU-only installations
+
 ```bash
 pip install -r requirements-cpu.txt
 ```
 
+### For development and testing dependencies
+
+```bash
+pip install -r requirements-dev.txt
+```
+
 ### Run tests to verify everything is working
+
 ```bash
 pytest
 ```
 
 ### Start the Flask server in debug mode
+
 ```bash
 flask --app "dreams_app.app:create_app()" run --debug
 ```
