@@ -132,6 +132,7 @@ def build_location_trend_summaries(
             "highest_average_dimension": dominant_dimension,
             "highest_average_score": round(dominant_score, 4),
             "trends": trends,
+            "distinct_time_count": trajectory.distinct_time_count,
         })
 
     return sorted(results, key=lambda item: (-item["visit_count"], item["place_type"].casefold()))

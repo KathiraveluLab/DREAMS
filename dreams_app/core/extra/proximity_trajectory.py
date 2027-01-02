@@ -44,14 +44,14 @@ class PlaceTypeTrajectory:
     visit_count: int
 
     @property
+    def distinct_time_count(self) -> int:
+        """Return how many different instants the visits span."""
+        return len({_utc(visit.timestamp) for visit in self.visits})
+
+    @property
     def has_distinct_visit_times(self) -> bool:
         """Return whether the visits span more than one instant, in any order."""
-        if len(self.visits) < 2:
-            return False
-
-        visits = iter(self.visits)
-        first_time = _utc(next(visits).timestamp)
-        return any(_utc(visit.timestamp) != first_time for visit in visits)
+        return self.distinct_time_count > 1
 
 
 def _utc(ts: datetime) -> datetime:

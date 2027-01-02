@@ -253,6 +253,27 @@ def test_location_analysis_page_says_when_scores_are_stable(client, mock_mongo):
     assert "all CHIME scores are stable" in response.get_data(as_text=True)
 
 
+@pytest.mark.parametrize("days, expected", [
+    ((1, 2), "Trend based on 2 photos."),
+    ((1, 1, 2), "Trend based on 3 photos taken at 2 different times."),
+    ((1,), None),
+    ((1, 1), None),
+])
+def test_location_analysis_page_says_how_much_a_trend_rests_on(client, mock_mongo, days, expected):
+    _log_in(client, mock_mongo)
+    mock_mongo["posts"].find.return_value.sort.return_value = [
+        _post(datetime(2026, 1, day), "park", _scores(0.4)) for day in days
+    ]
+
+    response = client.get(f"/dashboard/user/{PARTICIPANT_ID}/location_analysis")
+
+    text = " ".join(response.get_data(as_text=True).split())
+    if expected is None:
+        assert "Trend based on" not in text
+    else:
+        assert expected in text
+
+
 def test_location_analysis_page_requires_distinct_visit_times(client, mock_mongo, simultaneous_park_posts):
     _log_in(client, mock_mongo)
     mock_mongo["posts"].find.return_value.sort.return_value = simultaneous_park_posts

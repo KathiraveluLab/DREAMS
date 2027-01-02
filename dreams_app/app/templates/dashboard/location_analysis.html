@@ -93,6 +93,12 @@
                         {% else %}
                             <p>Across visits, all CHIME scores are stable.</p>
                         {% endif %}
+                        {% if summary.trends is not none %}
+                            <p class="location-description">
+                                Trend based on {{ summary.visit_count }} photos{% if summary.distinct_time_count < summary.visit_count %}
+                                taken at {{ summary.distinct_time_count }} different times{% endif %}.
+                            </p>
+                        {% endif %}
 
                         <h3 class="h6 mt-3">Average CHIME model scores</h3>
                         <ul class="score-list">
