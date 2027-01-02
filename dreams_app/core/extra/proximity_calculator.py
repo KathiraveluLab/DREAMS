@@ -50,11 +50,11 @@ def categorical_proximity(type1: str, type2: str, graded: bool = False) -> float
         >>> categorical_proximity('church', 'mosque', graded=True)
         0.75
     """
+    if not type1 or not type2 or not type1.strip() or not type2.strip():
+        return 0.0
+
     if graded:
         return graded_categorical_proximity(type1, type2)
-
-    if not type1 or not type2:
-        return 0.0
         
     type1_lower = type1.lower().strip()
     type2_lower = type2.lower().strip()
@@ -90,11 +90,11 @@ def linguistic_similarity(language1: str, language2: str, graded: bool = False) 
         >>> linguistic_similarity('spanish', 'portuguese', graded=True)
         0.7
     """
+    if not language1 or not language2 or not language1.strip() or not language2.strip():
+        return 0.0
+
     if graded:
         return graded_linguistic_similarity(language1, language2)
-
-    if not language1 or not language2:
-        return 0.0
         
     return 1.0 if language1.lower().strip() == language2.lower().strip() else 0.0
 
@@ -124,8 +124,8 @@ def cultural_similarity(tags1: List[str], tags2: List[str]) -> float:
     if not tags1 or not tags2:
         return 0.0  # One empty = no similarity
         
-    set1: Set[str] = {tag.lower().strip() for tag in tags1 if tag}
-    set2: Set[str] = {tag.lower().strip() for tag in tags2 if tag}
+    set1: Set[str] = {tag.strip().lower() for tag in tags1 if tag and tag.strip()}
+    set2: Set[str] = {tag.strip().lower() for tag in tags2 if tag and tag.strip()}
     
     if not set1 and not set2:
         return 1.0
@@ -389,7 +389,7 @@ def graded_categorical_proximity(type1: str, type2: str) -> float:
         >>> graded_categorical_proximity('church', 'restaurant')
         0.0
     """
-    if not type1 or not type2:
+    if not type1 or not type2 or not type1.strip() or not type2.strip():
         return 0.0
 
     normalized1 = _normalize_place_type(type1)
@@ -439,7 +439,7 @@ def graded_linguistic_similarity(language1: str, language2: str) -> float:
         >>> graded_linguistic_similarity('english', 'mandarin')
         0.0
     """
-    if not language1 or not language2:
+    if not language1 or not language2 or not language1.strip() or not language2.strip():
         return 0.0
 
     normalized1 = _normalize_language(language1)
@@ -458,6 +458,14 @@ def graded_linguistic_similarity(language1: str, language2: str) -> float:
     if entry1[1] == entry2[1]:
         return SAME_LANGUAGE_BRANCH_SCORE
     return SAME_LANGUAGE_FAMILY_SCORE
+
+
+def _has_text(value: Optional[str]) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _has_tags(tags: Optional[List[str]]) -> bool:
+    return bool(tags) and any(_has_text(tag) for tag in tags)
 
 
 def composite_proximity(
@@ -487,9 +495,9 @@ def composite_proximity(
         Composite proximity score between 0.0 and 1.0
 
     Missing data: a dimension takes part only if both places have a value for it
-    ('geo_proximity' on either place counts). Missing dimensions are left out and
-    the weights are renormalised over the rest. If no dimension is known, the
-    score is 0.0.
+    ('geo_proximity' on either place counts). Whitespace-only values count as
+    missing. Missing dimensions are left out and the weights are renormalised
+    over the rest. If no dimension is known, the score is 0.0.
         
     Examples:
         >>> p1 = {'type': 'church', 'language': 'english', 'cultural_tags': ['christian']}
@@ -513,17 +521,17 @@ def composite_proximity(
     if geo_values:
         scores['geo'] = sum(geo_values) / len(geo_values)
 
-    if place1.get('type') and place2.get('type'):
+    if _has_text(place1.get('type')) and _has_text(place2.get('type')):
         scores['cat'] = categorical_proximity(
             place1['type'], place2['type'], graded=graded
         )
 
-    if place1.get('language') and place2.get('language'):
+    if _has_text(place1.get('language')) and _has_text(place2.get('language')):
         scores['ling'] = linguistic_similarity(
             place1['language'], place2['language'], graded=graded
         )
 
-    if place1.get('cultural_tags') and place2.get('cultural_tags'):
+    if _has_tags(place1.get('cultural_tags')) and _has_tags(place2.get('cultural_tags')):
         scores['cult'] = cultural_similarity(place1['cultural_tags'], place2['cultural_tags'])
 
     # Weighted sum, renormalised over the dimensions that are present

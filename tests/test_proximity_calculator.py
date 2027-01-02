@@ -56,6 +56,9 @@ class TestCategoricalProximity:
         assert categorical_proximity('', 'church') == 0.0
         assert categorical_proximity('church', '') == 0.0
         assert categorical_proximity('', '') == 0.0
+        assert categorical_proximity(' ', 'church') == 0.0
+        assert categorical_proximity(' ', ' ') == 0.0
+        assert categorical_proximity('\t', '\t') == 0.0
 
 
 class TestLinguisticSimilarity:
@@ -87,6 +90,9 @@ class TestLinguisticSimilarity:
         assert linguistic_similarity('', 'english') == 0.0
         assert linguistic_similarity('english', '') == 0.0
         assert linguistic_similarity('', '') == 0.0
+        assert linguistic_similarity(' ', 'english') == 0.0
+        assert linguistic_similarity(' ', ' ') == 0.0
+        assert linguistic_similarity('\t', '\t') == 0.0
 
 
 class TestCulturalSimilarity:
@@ -138,6 +144,10 @@ class TestCulturalSimilarity:
         tags1 = [' european ', 'catholic']
         tags2 = ['european', ' catholic ']
         assert cultural_similarity(tags1, tags2) == 1.0
+
+    def test_whitespace_only_tags_are_ignored(self):
+        """Whitespace-only tags should not count as tags."""
+        assert cultural_similarity([' ', 'european'], ['european']) == 1.0
 
 
 class TestCompositeProximity:
@@ -308,6 +318,17 @@ class TestCompositeProximity:
 
         # Only type and language count: (0.4*1 + 0.15*0) / 0.55
         assert composite_proximity(place1, place2) == pytest.approx(0.4 / 0.55)
+
+    def test_whitespace_only_values_are_treated_as_missing(self):
+        """Whitespace-only attributes carry no information."""
+        assert composite_proximity(
+            {'type': ' ', 'language': 'english'},
+            {'type': '\t', 'language': 'spanish'},
+        ) == 0.0
+        assert composite_proximity(
+            {'type': 'church', 'language': ' ', 'cultural_tags': [' ']},
+            {'type': 'hospital', 'language': '\t', 'cultural_tags': ['\t']},
+        ) == 0.0
 
     def test_geo_proximity_alone_is_used_when_nothing_else_is_known(self):
         place1 = {'geo_proximity': 0.4}
@@ -505,6 +526,9 @@ class TestGradedCategoricalProximity:
         assert graded_categorical_proximity('', 'church') == 0.0
         assert graded_categorical_proximity('church', '') == 0.0
         assert graded_categorical_proximity('', '') == 0.0
+        assert graded_categorical_proximity(' ', ' ') == 0.0
+        assert graded_categorical_proximity('\t', '\t') == 0.0
+        assert categorical_proximity(' ', ' ', graded=True) == 0.0
 
     def test_symmetry(self):
         pairs = [
@@ -576,6 +600,9 @@ class TestGradedLinguisticSimilarity:
         assert graded_linguistic_similarity('', 'english') == 0.0
         assert graded_linguistic_similarity('english', '') == 0.0
         assert graded_linguistic_similarity('', '') == 0.0
+        assert graded_linguistic_similarity(' ', ' ') == 0.0
+        assert graded_linguistic_similarity('\t', '\t') == 0.0
+        assert linguistic_similarity(' ', ' ', graded=True) == 0.0
 
     def test_symmetry(self):
         pairs = [
@@ -670,6 +697,15 @@ class TestGradedCompositeProximity:
         assert composite_proximity(
             {'geo_proximity': 0.4}, {'geo_proximity': 0.4}, graded=True
         ) == pytest.approx(0.4)
+
+    def test_whitespace_only_language_is_treated_as_missing(self):
+        """A park and a beach still score 0.5 when language is whitespace-only."""
+        place1 = {'type': 'park', 'language': ' '}
+        place2 = {'type': 'beach', 'language': ' '}
+        assert composite_proximity(place1, place2, graded=True) == pytest.approx(0.5)
+        assert composite_proximity(
+            {'type': 'park'}, {'type': 'beach'}, graded=True
+        ) == pytest.approx(0.5)
 
 
 class TestGradedClusterPlacesDBSCAN:
