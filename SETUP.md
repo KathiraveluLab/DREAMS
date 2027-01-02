@@ -67,13 +67,19 @@ source venv/bin/activate
 # Install main dependencies
 pip install -r requirements.txt
 
-# Install ML model dependencies for Python
-pip install tensorflow keras opencv-python-headless pillow
+# Install the emotion model dependencies in a second environment
+python -m venv venv-ml
+venv-ml/bin/python -m pip install tensorflow keras "numpy<2.5" "opencv-python-headless<5" pillow
 ```
+
+The emotion model runs in its own process and needs older versions of NumPy and OpenCV than
+`requirements.txt` installs, so it has to be kept in a separate environment.
 
 ### Step 4: Run the Server
 
 ```bash
+# Tell the server which Python runs the emotion model
+export PYTHON_311_PATH=venv-ml/bin/python
 python analytics_server.py
 ```
 
@@ -106,12 +112,15 @@ venv\Scripts\activate
 
 ```cmd
 pip install -r requirements.txt
-pip install tensorflow keras opencv-python-headless pillow
+
+python -m venv venv-ml
+venv-ml\Scripts\python -m pip install tensorflow keras "numpy<2.5" "opencv-python-headless<5" pillow
 ```
 
 ### Step 5: Run the Server
 
 ```cmd
+set PYTHON_311_PATH=venv-ml\Scripts\python.exe
 python analytics_server.py
 ```
 
