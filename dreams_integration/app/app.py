@@ -6,6 +6,7 @@ import subprocess
 import sys
 from flask import Flask, render_template, request, redirect, url_for, flash, Response
 
+from gridfs.errors import NoFile
 from db import users_col, samples_col, results_col, fs
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
@@ -85,6 +86,48 @@ def index():
 
 
 
+IMAGE_PATTERNS = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp"]
+TRANSCRIPT_PATTERNS = ["transcript*.txt", "clip-*.txt"]
+DESCRIPTION_PATTERNS = ["description*.txt"]
+
+
+def find_first_file(directory, patterns):
+    for pattern in patterns:
+        matches = glob.glob(os.path.join(directory, pattern))
+        if matches:
+            return matches[0]
+    return None
+
+
+def write_missing_files(sample_doc, sample_dir):
+    """Write the parts of a stored sample that have no file in sample_dir yet.
+
+    The analysis scripts read files, but a sample can be in the database without its
+    files being on this machine. Files that are already there are left alone.
+    """
+    for field, patterns in (
+        ("transcript", TRANSCRIPT_PATTERNS),
+        ("description", DESCRIPTION_PATTERNS),
+    ):
+        text = sample_doc.get(field) or ""
+        if text.strip() and not find_first_file(sample_dir, patterns):
+            with open(os.path.join(sample_dir, f"{field}.txt"), "w", encoding="utf-8") as f:
+                f.write(text)
+
+    image_id = sample_doc.get("image_id")
+    if image_id and not find_first_file(sample_dir, IMAGE_PATTERNS):
+        try:
+            stored = fs.get(image_id)
+        except NoFile:
+            app.logger.warning("Image %s is missing from GridFS", image_id)
+            return
+        ext = os.path.splitext(stored.filename or "")[1].lower()
+        if f"*{ext}" not in IMAGE_PATTERNS:
+            ext = ".png"
+        with open(os.path.join(sample_dir, f"image{ext}"), "wb") as f:
+            f.write(stored.read())
+
+
 @app.route("/analyze", methods=["POST"])
 def analyze():
     """
@@ -96,29 +139,28 @@ def analyze():
         python analysis/image_analysis.py --image <path> --output <json>
     
     Analysis scripts REQUIRE filesystem paths.
-    We keep data/ as a staging area.
+    We keep data/ as a staging area, and write stored samples there when needed.
     """
     person = request.form["person"]
     sample = request.form["sample"]
+
+    # person and sample become folder names below, so only accept known ones
+    sample_doc = get_sample(person, sample)
+    if sample_doc is None:
+        flash("Sample not found.", "error")
+        return redirect(url_for("index"))
 
     sample_dir = os.path.join(DATA_DIR, person, sample)
     person_dir = os.path.join(DATA_DIR, person)
     os.makedirs(sample_dir, exist_ok=True)
 
     
-    image_patterns = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp"]
-    
-    def _find_first_file(directory, patterns):
-        for pattern in patterns:
-            matches = glob.glob(os.path.join(directory, pattern))
-            if matches:
-                return matches[0]
-        return None
-# In analyze():
-    img_path = _find_first_file(sample_dir, ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp"])
-    transcript_path = _find_first_file(sample_dir, ["transcript*.txt", "clip-*.txt"])
-    description_path = _find_first_file(sample_dir, ["description*.txt"])
+    write_missing_files(sample_doc, sample_dir)
+    img_path = find_first_file(sample_dir, IMAGE_PATTERNS)
+    transcript_path = find_first_file(sample_dir, TRANSCRIPT_PATTERNS)
+    description_path = find_first_file(sample_dir, DESCRIPTION_PATTERNS)
 
+    failed = False
 
     out_dir = os.path.join(sample_dir, "analysis")
     os.makedirs(out_dir, exist_ok=True)
@@ -150,6 +192,7 @@ def analyze():
         except subprocess.CalledProcessError:
             app.logger.exception("Text analysis failed for person=%s sample=%s", person, sample)
             flash("Text analysis failed.", "error")
+            failed = True
 
 
 
@@ -177,6 +220,7 @@ def analyze():
         except subprocess.CalledProcessError:
             app.logger.exception("Image analysis failed for person=%s sample=%s", person, sample)
             flash("Image analysis failed.", "error")
+            failed = True
 
     results = {}
     if os.path.exists(text_out):
@@ -194,7 +238,11 @@ def analyze():
             upsert=True
         )
 
-    flash("Analysis complete.", "success")
+    if not failed:
+        if results:
+            flash("Analysis complete.", "success")
+        else:
+            flash("Nothing to analyze: this sample has no text or image.", "error")
     return redirect(url_for("index", person=person, sample=sample))
 
 
