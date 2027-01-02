@@ -186,6 +186,7 @@ cython_debug/
 # Virtual environments
 venv310/
 venv/
+venv-ml/
 
 # Federated Learning Models
 dreams_app/app/models/production_chime_model/
