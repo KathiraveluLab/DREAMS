@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 import uuid
@@ -12,6 +13,7 @@ from werkzeug.utils import secure_filename
 
 from . import bp
 from dreams_app.core.extra.clustering import cluster_keywords_for_all_users
+from dreams_app.core.extra.image_similarity import compute_dhash, is_near_duplicate
 from dreams_app.core.extra.location_extractor import enrich_location, extract_gps_from_image
 from dreams_app.core.sentiment import get_chime_category
 from dreams_app.core.extra.keywords import extract_keywords_and_vectors
@@ -121,6 +123,34 @@ def _remove_uploaded_image(image_path: str, context: str) -> None:
         logger.exception("Failed to remove uploaded image after %s", context)
 
 
+def _parse_stored_dhash(raw_hash):
+    """Parse a stored dHash (hex string or non-negative int), or return None."""
+    if isinstance(raw_hash, str):
+        try:
+            value = int(raw_hash, 16)
+            return value if value >= 0 else None
+        except ValueError:
+            return None
+    if isinstance(raw_hash, int) and not isinstance(raw_hash, bool) and raw_hash >= 0:
+        return raw_hash
+    return None
+
+
+def _find_near_duplicate_post_id(posts_collection, user_id: str, image_dhash: int):
+    """Return the string _id of an existing near-duplicate post for this participant, or None."""
+    existing_posts = posts_collection.find(
+        {'user_id': user_id, 'image_dhash': {'$exists': True}},
+        {'_id': 1, 'image_dhash': 1},
+    )
+    for doc in existing_posts:
+        if not isinstance(doc, dict) or '_id' not in doc:
+            continue
+        existing_hash = _parse_stored_dhash(doc.get('image_dhash'))
+        if existing_hash is not None and is_near_duplicate(image_dhash, existing_hash):
+            return str(doc['_id'])
+    return None
+
+
 @bp.route('/upload', methods=['POST'])
 @login_required
 def upload_post():
@@ -169,14 +199,44 @@ def upload_post():
                 raise ValueError("Image dimensions exceed safety limits")
             # Fully decode pixel data to ensure image is valid and not corrupt.
             img.load()
+            image_dhash_int = compute_dhash(img)
 
-        # Rewind request stream after validation and save validated content.
+        # Compute exact file hash before writing to disk so identical retries can be skipped.
         image.stream.seek(0)
+        image_sha256 = hashlib.sha256(image.stream.read()).hexdigest()
+        image.stream.seek(0)
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, RuntimeError):
+        return jsonify({'error': 'Uploaded file is not a valid image'}), 400
+
+    mongo = current_app.mongo
+    existing_identical = mongo['posts'].find_one(
+        {'user_id': user_id, 'image_sha256': image_sha256},
+        {'_id': 1},
+    )
+    if isinstance(existing_identical, dict) and '_id' in existing_identical:
+        logger.info(
+            "Skipping identical duplicate upload for user %s (matches post %s)",
+            user_id,
+            existing_identical['_id'],
+        )
+        return jsonify({
+            'message': 'Duplicate image upload skipped',
+            'skipped': True,
+            'duplicate_of': str(existing_identical['_id']),
+            'user_id': user_id,
+        }), 200
+
+    near_duplicate_of = _find_near_duplicate_post_id(
+        mongo['posts'], user_id, image_dhash_int
+    )
+    image_dhash_hex = f"{image_dhash_int:016x}"
+
+    try:
         unique_filename = f"{uuid.uuid4().hex}_{filename}"
         upload_path = current_app.config['UPLOAD_FOLDER']
         image_path = os.path.join(upload_path, unique_filename)
         image.save(image_path)
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError, RuntimeError):
+    except (OSError, ValueError, RuntimeError):
         image_path = locals().get("image_path")
         if image_path and os.path.exists(image_path):
             _remove_uploaded_image(image_path, "image validation or save failure")
@@ -235,8 +295,11 @@ def upload_post():
             post_doc['location'] = gps_data
         post_doc['generated_caption'] = generated_caption
         post_doc['chime_analysis'] = chime_result
-
-        mongo = current_app.mongo
+        post_doc['image_sha256'] = image_sha256
+        post_doc['image_dhash'] = image_dhash_hex
+        post_doc['is_near_duplicate'] = near_duplicate_of is not None
+        if near_duplicate_of is not None:
+            post_doc['near_duplicate_of'] = near_duplicate_of
 
         # We maintain previous keyword updating logic so older flask dashboards don't break
         if keywords_for_mongo and keyword_type:
@@ -291,7 +354,7 @@ def upload_post():
             image_embedding
         )
 
-    return jsonify({
+    response_payload = {
         'message': 'Post created successfully',
         'post_id': str(insert_result.inserted_id),
         'user_id': user_id,
@@ -300,7 +363,12 @@ def upload_post():
         'image_path': image_path,
         'sentiment': post_doc['sentiment'],
         'generated_caption': post_doc['generated_caption'],
-    }), 201
+        'is_near_duplicate': post_doc['is_near_duplicate'],
+    }
+    if near_duplicate_of is not None:
+        response_payload['near_duplicate_of'] = near_duplicate_of
+
+    return jsonify(response_payload), 201
 
 
 @bp.route("/run_clustering")
