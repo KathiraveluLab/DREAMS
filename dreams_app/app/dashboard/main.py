@@ -5,6 +5,7 @@ import io
 import base64
 import threading
 import unicodedata
+import uuid
 from collections import Counter
 from flask_login import login_required, current_user
 from flask import jsonify
@@ -680,10 +681,15 @@ def _maybe_trigger_fl_training(app):
             {'$set': {'is_running': False, 'stale_reset_at': datetime.datetime.now(datetime.timezone.utc)}}
         )
         
-        # Atomically try to acquire lock
+        # Atomically try to acquire lock, recording which round holds it
+        lock_owner = uuid.uuid4().hex
         lock_result = lock_collection.find_one_and_update(
             {'_id': 'singleton', 'is_running': False},
-            {'$set': {'is_running': True, 'started_at': datetime.datetime.now(datetime.timezone.utc)}},
+            {'$set': {
+                'is_running': True,
+                'owner': lock_owner,
+                'started_at': datetime.datetime.now(datetime.timezone.utc)
+            }},
             return_document=False  # Return the OLD document
         )
         
@@ -705,9 +711,10 @@ def _maybe_trigger_fl_training(app):
                     import logging
                     logging.error(f"FL Training failed in background thread: {str(e)}", exc_info=True)
                 finally:
-                    # Always release lock when done (success or failure)
+                    # Always release our lock when done (success or failure). If this round
+                    # outlived the timeout, a newer round may hold the lock: leave that one alone.
                     mongo['fl_training_lock'].update_one(
-                        {'_id': 'singleton'},
+                        {'_id': 'singleton', 'owner': lock_owner},
                         {'$set': {'is_running': False, 'finished_at':datetime.datetime.now(datetime.timezone.utc)}}
 
 
