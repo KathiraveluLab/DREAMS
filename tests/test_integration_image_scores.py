@@ -43,3 +43,8 @@ def test_image_emotions_get_the_names_the_text_model_uses():
         "anger": 0.1, "disgust": 0.02, "fear": 0.03, "joy": 0.5,
         "sadness": 0.2, "surprise": 0.05, "neutral": 0.1,
     })
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the page's script")
+def test_image_emotion_names_can_be_capitalized():
+    assert _normalize({"Happy": 60.0, "Fear": 40.0}) == pytest.approx({"joy": 0.6, "fear": 0.4})

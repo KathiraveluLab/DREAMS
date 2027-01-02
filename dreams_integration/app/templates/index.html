@@ -238,7 +238,8 @@
       const textNames = { angry: 'anger', happy: 'joy', sad: 'sadness' };
       const normalized = {};
       for (const [emotion, score] of Object.entries(scores)) {
-        normalized[textNames[emotion] || emotion] = Math.max(0, Math.min(1, score / scale));
+        const name = emotion.toLowerCase();
+        normalized[textNames[name] || name] = Math.max(0, Math.min(1, score / scale));
       }
       return normalized;
     }
