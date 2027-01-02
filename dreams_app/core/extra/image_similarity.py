@@ -6,10 +6,13 @@ photo produce hashes that differ in only a few bits. It does not recognise
 the same place photographed from a different position or at a different time.
 """
 
+import logging
 from os import PathLike
 from typing import IO, Union
 
 from PIL import Image, ImageOps
+
+logger = logging.getLogger(__name__)
 
 ImageSource = Union[str, PathLike, IO[bytes], Image.Image]
 
@@ -73,7 +76,12 @@ def _to_grayscale(img: Image.Image) -> Image.Image:
 
 
 def _dhash_from_image(img: Image.Image, hash_size: int) -> int:
-    upright = ImageOps.exif_transpose(img)
+    img.load()
+    try:
+        upright = ImageOps.exif_transpose(img)
+    except Exception as e:
+        logger.warning("Could not apply EXIF orientation for dHash: %s", e)
+        upright = img
     gray = _to_grayscale(upright).resize(
         (hash_size + 1, hash_size), Image.Resampling.LANCZOS
     )
